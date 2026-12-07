@@ -255,6 +255,10 @@ export const GREETER_ID = -1_000_000_000;
  *  Like GREETER_ID, far outside agent ids (positive) and sub-agent ids
  *  (small negatives). */
 export const PLAYER_ID = -1_000_000_001;
+/** How long a map change this office sent may go unanswered before maps lists stop being
+ *  held back for it (office/engine/mapMessages.ts createMapsEchoGate). */
+export const MAPS_ECHO_TIMEOUT_MS = 5000;
+
 /** The main map's name until the user gives it one. */
 export const DEFAULT_MAIN_MAP_NAME = 'Office';
 

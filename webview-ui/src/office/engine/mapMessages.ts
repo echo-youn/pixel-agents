@@ -1,5 +1,6 @@
 import { MAIN_MAP_ID } from '../../../../core/src/constants.js';
 import { isRecord } from '../../../../core/src/isRecord.js';
+import { MAPS_ECHO_TIMEOUT_MS } from '../../constants.js';
 import { migrateLayoutColors } from '../layout/layoutSerializer.js';
 import type { OfficeLayout, OfficeMap } from '../types.js';
 import type { OfficeState } from './officeState.js';
@@ -27,6 +28,52 @@ export function applyLayoutLoaded(os: OfficeState, layout: unknown): OfficeLayou
   if (migrated) os.rebuildMap(MAIN_MAP_ID, migrated);
   return migrated;
 }
+
+/** Tells the answers to this office's own map changes from news (createMapsEchoGate). */
+export interface MapsEchoGate {
+  /** This office sent a map change (saveMap, setMapName or removeMap). */
+  sent(): void;
+  /** A `mapsLoaded` arrived. Returns whether to apply it. */
+  received(): boolean;
+}
+
+/**
+ * Holds back the maps lists that are older than what this office already
+ * shows. The server answers every map change with one `mapsLoaded` — the
+ * whole list as of that change — and the office applies its own changes at
+ * once, so with two changes on their way the answer to the first lists the
+ * maps WITHOUT the second: applied, it dropped a map the editor had just
+ * added. A list is therefore applied only when no change of this office is
+ * still unanswered; the answer to the last one carries them all.
+ *
+ * An answer that never comes (a connection lost in between) would hold lists
+ * back for good, so unanswered changes are forgotten `timeoutMs` after the
+ * last one was sent.
+ *
+ * @param now The clock, in milliseconds.
+ */
+export function createMapsEchoGate(
+  now: () => number = Date.now,
+  timeoutMs = MAPS_ECHO_TIMEOUT_MS,
+): MapsEchoGate {
+  let unanswered = 0;
+  let lastSentAt = 0;
+  return {
+    sent() {
+      unanswered++;
+      lastSentAt = now();
+    },
+    received() {
+      if (unanswered > 0 && now() - lastSentAt > timeoutMs) unanswered = 0;
+      if (unanswered === 0) return true;
+      unanswered--;
+      return unanswered === 0;
+    },
+  };
+}
+
+/** The gate between the editor (which sends map changes) and the message hook (which receives the lists). */
+export const mapsEchoGate = createMapsEchoGate();
 
 /**
  * Apply a layout the user imported from a file: like `layoutLoaded`, it

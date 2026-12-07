@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { MAIN_MAP_ID, MAP_NAME_MAX_LENGTH, MAX_MAPS } from '../../../core/src/constants.js';
 import { newLocalId } from '../../../core/src/localId.js';
+import type { ClientMessage } from '../../../core/src/messages.js';
 import type { ColorValue } from '../components/ui/types.js';
 import {
   CARPET_DEFAULT_ACCENT_COLOR,
@@ -38,6 +39,7 @@ import {
 } from '../office/editor/editorActions.js';
 import type { EditorState } from '../office/editor/editorState.js';
 import { createLayoutSaver, type LayoutSaver, saveMessageFor } from '../office/editor/mapSave.js';
+import { mapsEchoGate } from '../office/engine/mapMessages.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { getRotatedType, getToggledType } from '../office/layout/furnitureCatalog.js';
 import {
@@ -125,6 +127,18 @@ interface EditorActions extends Omit<FurnitureColorActions, 'pickColorAt'> {
   handleDeletePortal: () => void;
 }
 
+/**
+ * Send a message of the layout editor. A map change (answered with one
+ * mapsLoaded each) is reported to mapsEchoGate first, so the answers to this
+ * office's own changes are told from news.
+ */
+function sendEdit(message: ClientMessage): void {
+  if (message.type === 'saveMap' || message.type === 'setMapName' || message.type === 'removeMap') {
+    mapsEchoGate.sent();
+  }
+  transport.send(message);
+}
+
 /** The maps beside the main one as the office holds them now. */
 function extraMapsOf(os: OfficeState): OfficeMap[] {
   const layouts = os.getLayouts();
@@ -166,7 +180,7 @@ export function useEditorActions(
   );
   // Saves name their map when scheduled, so a pending one survives a map switch intact.
   const saverRef = useRef<LayoutSaver | null>(null);
-  saverRef.current ??= createLayoutSaver((m) => transport.send(m), LAYOUT_SAVE_DEBOUNCE_MS);
+  saverRef.current ??= createLayoutSaver(sendEdit, LAYOUT_SAVE_DEBOUNCE_MS);
   const saver = saverRef.current;
   const panRef = useRef({ x: 0, y: 0 });
   const lastSavedLayoutRef = useRef<OfficeLayout | null>(null);
@@ -608,7 +622,7 @@ export function useEditorActions(
     let n = maps.length + 1;
     while (taken.has(`Map ${n}`)) n++;
     const added: OfficeMap = { id: newLocalId('map-'), name: `Map ${n}`, layout: newMapLayout() };
-    transport.send(saveMessageFor(added.id, added.name, added.layout));
+    sendEdit(saveMessageFor(added.id, added.name, added.layout));
     os.setExtraMaps([...extraMapsOf(os), added], mapNameOf(os, MAIN_MAP_ID));
     os.setShownMap(added.id);
   }, [getOfficeState, saveIfDirty]);
@@ -618,7 +632,7 @@ export function useEditorActions(
       const trimmed = name.trim().slice(0, MAP_NAME_MAX_LENGTH);
       if (!trimmed) return;
       const os = getOfficeState();
-      transport.send({ type: 'setMapName', id: mapId, name: trimmed });
+      sendEdit({ type: 'setMapName', id: mapId, name: trimmed });
       os.setExtraMaps(
         extraMapsOf(os).map((m) => (m.id === mapId ? { ...m, name: trimmed } : m)),
         mapId === MAIN_MAP_ID ? trimmed : mapNameOf(os, MAIN_MAP_ID),
@@ -632,7 +646,7 @@ export function useEditorActions(
       if (mapId === MAIN_MAP_ID) return;
       const os = getOfficeState();
       saveIfDirty();
-      transport.send({ type: 'removeMap', id: mapId });
+      sendEdit({ type: 'removeMap', id: mapId });
       os.setExtraMaps(
         extraMapsOf(os).filter((m) => m.id !== mapId),
         mapNameOf(os, MAIN_MAP_ID),
@@ -655,7 +669,7 @@ export function useEditorActions(
       // an undo step: undoing one map's half would leave a link only one end holds.
       for (const [mapId, layout] of changed) {
         os.rebuildMap(mapId, layout);
-        transport.send(saveMessageFor(mapId, mapNameOf(os, mapId), layout));
+        sendEdit(saveMessageFor(mapId, mapNameOf(os, mapId), layout));
       }
       editorState.undoStack = [];
       editorState.redoStack = [];

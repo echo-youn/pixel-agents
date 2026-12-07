@@ -16,6 +16,7 @@ import {
   applyImportedMainLayout,
   applyLayoutLoaded,
   applyMapsLoaded,
+  createMapsEchoGate,
 } from '../src/office/engine/mapMessages.js';
 import { OfficeState } from '../src/office/engine/officeState.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
@@ -517,4 +518,50 @@ test('an imported layout replaces the main map and says whether that is the map 
   assert.equal(applyImportedMainLayout(os, layoutWith({ y: [1, 1] })), false);
   assert.equal(os.getLayout(), shown, 'the Garden on screen is untouched');
   assert.equal(os.getMainLayout().furniture[0].uid, 'y');
+});
+
+test('a maps list is applied only once every change this office sent has been answered', () => {
+  const gate = createMapsEchoGate(() => 0, 5000);
+  assert.equal(gate.received(), true, "nothing sent: another office's change");
+  gate.sent();
+  gate.sent();
+  assert.equal(
+    gate.received(),
+    false,
+    'the answer to the first: older than what this office shows',
+  );
+  assert.equal(gate.received(), true, 'the answer to the last');
+  assert.equal(gate.received(), true);
+});
+
+test('an answer that never comes stops holding lists back after the timeout', () => {
+  let now = 0;
+  const gate = createMapsEchoGate(() => now, 5000);
+  gate.sent();
+  gate.sent();
+  now = 5000;
+  assert.equal(gate.received(), false, 'one answer still owed, and not yet late');
+  gate.sent();
+  now = 10_001;
+  assert.equal(gate.received(), true, 'two owed, but the last change is older than the timeout');
+  assert.equal(gate.received(), true);
+});
+
+test('a map just added survives the answer to the save that went out before it', () => {
+  // The editor saved the Garden, then added a map: two answers are on their way.
+  const os = office();
+  const gate = createMapsEchoGate(() => 0, 5000);
+  const added: OfficeMap = { id: 'm3', name: 'Map 3', layout: gardenLayout() };
+  gate.sent(); // saveMap(Garden)
+  gate.sent(); // saveMap(Map 3)
+  os.setExtraMaps([garden(), added]);
+  os.setShownMap('m3');
+
+  // The first answer lists the maps as they were before the new one.
+  if (gate.received()) applyMapsLoaded(os, [garden()], undefined);
+  assert.equal(os.shownMapId, 'm3', 'not dropped by the stale list');
+
+  if (gate.received()) applyMapsLoaded(os, [garden(), added], undefined);
+  assert.equal(os.shownMapId, 'm3');
+  assert.equal(os.getMaps().length, 3);
 });

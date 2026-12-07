@@ -14,7 +14,7 @@ import {
   restoreAgent,
   staleAgentIds,
 } from '../office/engine/existingAgents.js';
-import { applyLayoutLoaded, applyMapsLoaded } from '../office/engine/mapMessages.js';
+import { applyLayoutLoaded, applyMapsLoaded, mapsEchoGate } from '../office/engine/mapMessages.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { setGhostHeadlessAgents as setRendererGhostHeadlessAgents } from '../office/engine/renderer.js';
 import { setFloorSprites } from '../office/floorTiles.js';
@@ -401,6 +401,10 @@ export function useExtensionMessages(
       if (msg.type === 'mapsLoaded') {
         // The maps beside the main one. Skipped, like an external layout,
         // while the editor has unsaved changes it would overwrite.
+        // Not a list older than what this office shows either (its own
+        // changes still on their way): mapsEchoGate.
+        const upToDate = mapsEchoGate.received();
+        if (!upToDate) return;
         if (isEditDirty?.()) {
           console.log('[Webview] Skipping external maps update — editor has unsaved changes');
           return;
