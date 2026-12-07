@@ -97,7 +97,7 @@ export function OfficeCanvas({
   const rotateButtonBoundsRef = useRef<ButtonBounds | null>(null);
   // Right-click erase dragging
   const isEraseDraggingRef = useRef(false);
-  // Zoom scroll accumulator for trackpad pinch sensitivity
+  // Wheel travel not yet spent on a zoom step (a trackpad sends many small deltas)
   const zoomAccumulatorRef = useRef(0);
   // Clamp pan so the map edge can't go past a margin inside the viewport
   const clampPan = useCallback(
@@ -774,32 +774,22 @@ export function OfficeCanvas({
     [isEditMode, officeState, screenToTile],
   );
 
-  // Wheel: Ctrl+wheel to zoom, plain wheel/trackpad to pan
+  // Wheel (mouse or trackpad scroll, pinch included): zoom one whole step per
+  // ZOOM_SCROLL_THRESHOLD of travel — up zooms in, down zooms out.
   const handleWheel = useCallback(
     (e: WheelEvent) => {
       e.preventDefault();
-      if (e.ctrlKey || e.metaKey) {
-        // Accumulate scroll delta, step zoom when threshold crossed
-        zoomAccumulatorRef.current += e.deltaY;
-        if (Math.abs(zoomAccumulatorRef.current) >= ZOOM_SCROLL_THRESHOLD) {
-          const delta = zoomAccumulatorRef.current < 0 ? 1 : -1;
-          zoomAccumulatorRef.current = 0;
-          const newZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoom + delta));
-          if (newZoom !== zoom) {
-            onZoomChange(newZoom);
-          }
+      zoomAccumulatorRef.current += e.deltaY;
+      if (Math.abs(zoomAccumulatorRef.current) >= ZOOM_SCROLL_THRESHOLD) {
+        const delta = zoomAccumulatorRef.current < 0 ? 1 : -1;
+        zoomAccumulatorRef.current = 0;
+        const newZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoom + delta));
+        if (newZoom !== zoom) {
+          onZoomChange(newZoom);
         }
-      } else {
-        // Pan via trackpad two-finger scroll or mouse wheel
-        const dpr = window.devicePixelRatio || 1;
-        officeState.breakCameraFollow();
-        panRef.current = clampPan(
-          panRef.current.x - e.deltaX * dpr,
-          panRef.current.y - e.deltaY * dpr,
-        );
       }
     },
-    [zoom, onZoomChange, officeState, panRef, clampPan],
+    [zoom, onZoomChange],
   );
 
   // Attach wheel listener with { passive: false } so preventDefault() works.
