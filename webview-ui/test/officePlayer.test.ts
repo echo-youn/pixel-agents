@@ -404,6 +404,18 @@ test('player mode: a click on the player changes nothing', () => {
   assert.equal(os.selectedAgentId, 1);
 });
 
+test('the player is outlined exactly while the keys and the camera are on it', () => {
+  const { os, player } = office();
+  run(os, 0.1);
+  assert.equal(player.keysFocus, true, 'player mode');
+  os.clickAgent(1);
+  run(os, 0.1);
+  assert.equal(player.keysFocus, false, 'free mode: the keys are on the agent');
+  os.clickPlayer();
+  run(os, 0.1);
+  assert.equal(player.keysFocus, true);
+});
+
 test('a sub-agent is never steered', () => {
   const { os } = freeOffice();
   const subId = os.addSubagent(1, 'tool-1');

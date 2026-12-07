@@ -428,8 +428,10 @@ export function renderScene(
       continue;
     }
 
-    // White outline: full opacity for selected, 50% for hover
-    const isSelected = selectedAgentId !== null && ch.id === selectedAgentId;
+    // White outline: full opacity for selected, 50% for hover. The Player is
+    // drawn as selected while the keys and the camera are on it (keysFocus).
+    const isSelected =
+      (selectedAgentId !== null && ch.id === selectedAgentId) || ch.keysFocus === true;
     const isHovered = hoveredAgentId !== null && ch.id === hoveredAgentId;
     if (isSelected || isHovered) {
       const outlineAlpha = isSelected ? SELECTED_OUTLINE_ALPHA : HOVERED_OUTLINE_ALPHA;

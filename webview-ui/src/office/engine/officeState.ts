@@ -1433,6 +1433,7 @@ export class OfficeState {
     this.resolveSteeredAgent();
     if (this.player) {
       tickBlink(this.player, dt, false);
+      this.player.keysFocus = this.cameraMode === 'player';
       const dir = this.keysSteerAgents() ? null : this.heldDir;
       updatePlayer(this.player, dt, dir, this.tileMap, this.blockedTiles);
     }
