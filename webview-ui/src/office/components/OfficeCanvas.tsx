@@ -10,6 +10,7 @@ import {
   ZOOM_SCROLL_THRESHOLD,
 } from '../../constants.js';
 import { unlockAudio } from '../../notificationSound.js';
+import { withinTapSlop } from '../../touch/touchPrimitives.js';
 import { transport } from '../../transport/index.js';
 import type { CameraMode } from '../cameraMode.js';
 import { furnitureAt } from '../editor/editorActions.js';
@@ -89,9 +90,16 @@ export function OfficeCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const offsetRef = useRef({ x: 0, y: 0 });
-  // Middle-mouse pan state (imperative, no re-renders)
+  // Camera drag state (imperative, no re-renders), shared by the left and the
+  // middle button
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ mouseX: 0, mouseY: 0, panX: 0, panY: 0 });
+  // A left press that may still be a click: it becomes a camera drag once the
+  // mouse leaves the tap slop
+  const panPressRef = useRef<{ mouseX: number; mouseY: number } | null>(null);
+  // The current (or just released) left press moved the camera, so the click
+  // the browser fires on release is not a click on the office
+  const pannedRef = useRef(false);
   // Delete/rotate button bounds (updated each frame by renderer)
   const deleteButtonBoundsRef = useRef<ButtonBounds | null>(null);
   const rotateButtonBoundsRef = useRef<ButtonBounds | null>(null);
@@ -156,8 +164,9 @@ export function OfficeCanvas({
         // is speaking the Intro — on the character+bubble center the IntroBubble
         // overlay feeds via greeterCameraTarget. An explicit follow (clicking an
         // agent) outranks the greeter target; a manual pan cancels both.
-        // In the camera's player mode the Player is the target instead, and a
-        // manual pan is drawn back to it (OfficeState.cameraFocus).
+        // In the camera's player mode the Player is the target instead: a
+        // mouse drag leaves that mode (OfficeState.manualPan), a touch pan is
+        // drawn back to the Player (OfficeState.cameraFocus).
         const cameraFocus = officeState.cameraFocus();
         if (cameraFocus) {
           const layout = officeState.getLayout();
@@ -302,14 +311,44 @@ export function OfficeCanvas({
     [],
   );
 
+  /**
+   * A mouse drag takes the camera from here on: whatever drove it lets go (in
+   * the camera's player mode that switches the mode to free, reported through
+   * onCameraModeChange) and the pan is measured from this point.
+   */
+  const beginPan = useCallback(
+    (clientX: number, clientY: number) => {
+      if (officeState.manualPan().cameraModeChanged) onCameraModeChange?.(officeState.cameraMode);
+      isPanningRef.current = true;
+      panStartRef.current = {
+        mouseX: clientX,
+        mouseY: clientY,
+        panX: panRef.current.x,
+        panY: panRef.current.y,
+      };
+      const canvas = canvasRef.current;
+      if (canvas) canvas.style.cursor = 'grabbing';
+    },
+    [officeState, onCameraModeChange, panRef],
+  );
+
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
-      // Handle middle-mouse panning
+      // A camera drag in progress (left or middle button)
       if (isPanningRef.current) {
         const dpr = window.devicePixelRatio || 1;
         const dx = (e.clientX - panStartRef.current.mouseX) * dpr;
         const dy = (e.clientY - panStartRef.current.mouseY) * dpr;
         panRef.current = clampPan(panStartRef.current.panX + dx, panStartRef.current.panY + dy);
+        return;
+      }
+
+      // A left press that left the tap slop is a camera drag, not a click
+      const press = panPressRef.current;
+      if (press && !withinTapSlop(e.clientX - press.mouseX, e.clientY - press.mouseY)) {
+        panPressRef.current = null;
+        pannedRef.current = true;
+        beginPan(e.clientX, e.clientY);
         return;
       }
 
@@ -444,26 +483,18 @@ export function OfficeCanvas({
       panRef,
       selectionButtonAt,
       clampPan,
+      beginPan,
     ],
   );
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       unlockAudio();
-      // Middle mouse button (button 1) starts panning
+      pannedRef.current = false;
+      // Middle mouse button (button 1) drags the camera from the press on
       if (e.button === 1) {
         e.preventDefault();
-        // Break camera follow + greeter centering on manual pan
-        officeState.breakCameraFollow();
-        isPanningRef.current = true;
-        panStartRef.current = {
-          mouseX: e.clientX,
-          mouseY: e.clientY,
-          panX: panRef.current.x,
-          panY: panRef.current.y,
-        };
-        const canvas = canvasRef.current;
-        if (canvas) canvas.style.cursor = 'grabbing';
+        beginPan(e.clientX, e.clientY);
         return;
       }
 
@@ -487,7 +518,12 @@ export function OfficeCanvas({
         return;
       }
 
-      if (!isEditMode) return;
+      if (!isEditMode) {
+        // Outside the editor every left press may turn into a camera drag,
+        // whatever is under it; a press that stays put is handled as a click.
+        if (e.button === 0) panPressRef.current = { mouseX: e.clientX, mouseY: e.clientY };
+        return;
+      }
 
       // Rotate / delete buttons first. A press only sinks the button; it acts
       // on release over the same button (handleMouseUp), so sliding off cancels.
@@ -504,9 +540,9 @@ export function OfficeCanvas({
       const actAsSelect =
         editorState.activeTool === EditTool.SELECT ||
         (editorState.activeTool === EditTool.FURNITURE_PLACE && editorState.placing === null);
-      if (actAsSelect && tile) {
-        const hitFurniture = furnitureAt(officeState.getLayout(), tile.col, tile.row);
-        if (hitFurniture) {
+      if (actAsSelect) {
+        const hitFurniture = tile ? furnitureAt(officeState.getLayout(), tile.col, tile.row) : null;
+        if (hitFurniture && tile) {
           // Start drag — record offset from furniture's top-left. Alt at press
           // time means "drag out a copy"; mousemove keeps it in sync after that.
           editorState.startDrag(
@@ -518,11 +554,16 @@ export function OfficeCanvas({
             e.altKey,
           );
           return;
-        } else {
+        }
+        if (tile) {
           // Clicked empty space — deselect
           editorState.clearSelection();
           onEditorSelectionChange();
         }
+        // Nothing to pick up here and these tools paint nothing, so a drag
+        // from an empty spot moves the camera.
+        if (e.button === 0) panPressRef.current = { mouseX: e.clientX, mouseY: e.clientY };
+        return;
       }
 
       // Non-select tools: start paint drag
@@ -541,13 +582,15 @@ export function OfficeCanvas({
       onEditorEraseAction,
       onEditorSelectionChange,
       selectionButtonAt,
-      panRef,
+      beginPan,
     ],
   );
 
   const handleMouseUp = useCallback(
     (e: React.MouseEvent) => {
-      if (e.button === 1) {
+      if (e.button === 0) panPressRef.current = null;
+      // A camera drag ends with its button (the middle one, or a left drag)
+      if (e.button === 1 || (e.button === 0 && isPanningRef.current)) {
         isPanningRef.current = false;
         const canvas = canvasRef.current;
         if (canvas) canvas.style.cursor = isEditMode ? 'crosshair' : 'default';
@@ -711,6 +754,11 @@ export function OfficeCanvas({
 
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
+      // The release of a camera drag: not a click on whatever it ended over
+      if (pannedRef.current) {
+        pannedRef.current = false;
+        return;
+      }
       if (isEditMode) return; // handled by mouseDown/mouseUp
       performTap(e.clientX, e.clientY);
     },
@@ -719,6 +767,7 @@ export function OfficeCanvas({
 
   const handleMouseLeave = useCallback(() => {
     isPanningRef.current = false;
+    panPressRef.current = null;
     editorState.selectionButtonHover = null;
     editorState.selectionButtonPressed = null;
     isEraseDraggingRef.current = false;

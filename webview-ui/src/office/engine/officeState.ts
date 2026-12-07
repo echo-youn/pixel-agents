@@ -491,7 +491,7 @@ export class OfficeState {
 
   /**
    * The character the camera centres on, if any: the Player in `player` mode
-   * (whatever agent is followed, and through manual pans), otherwise the
+   * (whatever agent is followed, and through touch pans), otherwise the
    * followed agent. An office without a Player behaves as `free`.
    */
   cameraFollowTarget(): Character | undefined {
