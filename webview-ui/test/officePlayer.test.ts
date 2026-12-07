@@ -433,3 +433,28 @@ test('keys steer agents only in free mode, in an office with a player', () => {
   os.removePlayer();
   assert.equal(os.keysSteerAgents(), false, 'no player: the office as it always was');
 });
+
+test('player mode: a manual pan frees the camera and keeps the selection', () => {
+  const { os } = office();
+  os.selectedAgentId = 1;
+  os.cameraFollowId = 1;
+  assert.deepEqual(os.manualPan(), { cameraModeChanged: true });
+  assert.equal(os.cameraMode, 'free');
+  assert.equal(os.cameraFollowId, null);
+  assert.equal(os.selectedAgentId, 1);
+  assert.equal(os.cameraFocus(), null);
+});
+
+test('free mode: a manual pan only stops the follow', () => {
+  const { os } = office();
+  os.setCameraMode('free');
+  os.cameraFollowId = 1;
+  assert.deepEqual(os.manualPan(), { cameraModeChanged: false });
+  assert.equal(os.cameraFollowId, null);
+});
+
+test('an office without a player: a manual pan leaves the mode alone', () => {
+  const os = new OfficeState(floorLayout());
+  assert.deepEqual(os.manualPan(), { cameraModeChanged: false });
+  assert.equal(os.cameraMode, 'player');
+});

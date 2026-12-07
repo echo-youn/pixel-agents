@@ -446,6 +446,23 @@ export class OfficeState {
   }
 
   /**
+   * A mouse drag began moving the camera: nothing drives it any more. The
+   * agent follow and the greeter's ask are dropped, and in the camera's
+   * `player` mode (with a Player) the mode goes `free` — otherwise the next
+   * frame would draw the camera back to the Player. The agent selection is
+   * untouched.
+   *
+   * @returns `cameraModeChanged`: whether this pan switched the mode to
+   *   `free`, for the caller to remember it.
+   */
+  manualPan(): { cameraModeChanged: boolean } {
+    this.breakCameraFollow();
+    if (this.cameraMode !== 'player' || this.player === null) return { cameraModeChanged: false };
+    this.cameraMode = 'free';
+    return { cameraModeChanged: true };
+  }
+
+  /**
    * Settle who the keys steer this frame: keep, take or release the steered
    * agent. Sub-agents and characters mid spawn/despawn are never steered.
    * Taking one over drops all of its own path but the step in progress.
@@ -795,8 +812,9 @@ export class OfficeState {
     this.greeterCameraCancelled = true;
   }
 
-  /** Every manual pan (mouse, wheel, touch) takes the camera back from both
-   *  automatic drivers: character follow and the greeter's ask. */
+  /** Takes the camera back from both automatic drivers: character follow and
+   *  the greeter's ask. What a touch pan does; a mouse drag goes through
+   *  manualPan, which also frees the camera from the Player. */
   breakCameraFollow(): void {
     this.cameraFollowId = null;
     this.cancelGreeterCamera();
