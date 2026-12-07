@@ -641,7 +641,10 @@ export function OfficeCanvas({
           officeState.selectedAgentId = hitId;
           officeState.cameraFollowId = hitId;
         }
-        onClick(hitId); // still focus terminal
+        // While the keys steer the selected agent (free camera), a click only
+        // selects: raising its terminal would take the keyboard away. Its
+        // card still opens the terminal.
+        if (!officeState.keysSteerAgents()) onClick(hitId); // still focus terminal
         return;
       }
 

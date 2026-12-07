@@ -460,8 +460,9 @@ function App() {
     });
   }, []);
 
-  // WASD / arrows steer the Player, except under anything that takes the keys
-  // for itself: the layout editor's shortcuts, a modal, the Intro.
+  // WASD / arrows steer the Player (or, with a free camera, the selected
+  // agent), except under anything that takes the keys for itself: the layout
+  // editor's shortcuts, a modal, the Intro.
   usePlayerKeys(
     officeState,
     hasPlayer &&

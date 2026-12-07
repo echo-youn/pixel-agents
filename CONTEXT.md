@@ -121,7 +121,7 @@ The character the user steers with the keyboard (WASD or the arrow keys), named 
 _Avoid_: avatar, user character
 
 **Camera mode**:
-What the office camera does about the Player: _following_ it wherever it walks, or _free_ — panned by hand or following a clicked agent, as in an office without a Player. Chosen with a button by the zoom buttons and remembered per browser.
+What the office camera does about the Player, and whom the direction keys steer: _following_ the Player wherever the keys walk it, or _free_ — the camera panned by hand or following a clicked agent, the keys walking the selected agent's character instead (the Player stands still). Chosen with a button by the zoom buttons and remembered per browser.
 _Avoid_: user mode, god mode, third person
 
 ## Agent Status

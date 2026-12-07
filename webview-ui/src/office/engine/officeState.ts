@@ -161,8 +161,17 @@ export class OfficeState {
   player: Character | null = null;
   /** The Player's name (playerLoaded: the host's OS user), shown over its head. */
   playerName: string | null = null;
-  /** The direction the Player's keys ask for this frame, or null. */
-  private playerHeldDir: Direction | null = null;
+  /** The direction the keys ask for this frame, or null. It steers the Player
+   *  in the camera's `player` mode and the selected agent in `free` mode. */
+  private heldDir: Direction | null = null;
+  /**
+   * The agent the keys have taken over (free mode), or null. Set by the first
+   * direction key held while it is selected; from then on it runs the Player's
+   * update instead of its own FSM — no wandering, no walk back to its seat —
+   * until it is deselected, the camera leaves `free` mode, or it is gone.
+   * Local to this office: nothing is saved or sent.
+   */
+  steeredAgentId: number | null = null;
   /** Whether the camera follows the Player (`player`) or ignores it (`free`). */
   cameraMode: CameraMode = 'player';
 
@@ -353,12 +362,48 @@ export class OfficeState {
   /** Take the Player out of the office (no despawn effect) and forget the direction its keys held. */
   removePlayer(): void {
     this.player = null;
-    this.playerHeldDir = null;
+    this.heldDir = null;
   }
 
-  /** The direction the Player walks in from its next tile centre on; null stops it there. */
-  setPlayerHeldDirection(dir: Direction | null): void {
-    this.playerHeldDir = dir;
+  /**
+   * The direction the direction keys hold; null when none is held. It walks
+   * the Player (`player` mode) or the selected agent (`free` mode, see
+   * `keysSteerAgents`) from its next tile centre on; null stops it there.
+   */
+  setHeldDirection(dir: Direction | null): void {
+    this.heldDir = dir;
+  }
+
+  /**
+   * Whether the direction keys steer the selected agent instead of the Player:
+   * the camera's `free` mode, in an office that has a Player. There, a click
+   * on a character only selects it (its terminal is not raised, which would
+   * take the keyboard away). Without a Player the office is as it always was.
+   */
+  keysSteerAgents(): boolean {
+    return this.cameraMode === 'free' && this.player !== null;
+  }
+
+  /**
+   * Settle who the keys steer this frame: keep, take or release the steered
+   * agent. Sub-agents and characters mid spawn/despawn are never steered.
+   * Taking one over drops all of its own path but the step in progress.
+   */
+  private resolveSteeredAgent(): void {
+    const selected =
+      this.keysSteerAgents() && this.selectedAgentId !== null
+        ? this.characters.get(this.selectedAgentId)
+        : undefined;
+    const steerable = selected && !selected.isSubagent && selected.matrixEffect === null;
+    if (!steerable) {
+      this.steeredAgentId = null;
+    } else if (this.steeredAgentId !== selected.id) {
+      this.steeredAgentId = null;
+      if (this.heldDir !== null) {
+        this.steeredAgentId = selected.id;
+        selected.path = selected.path.slice(0, 1);
+      }
+    }
   }
 
   /** Switch the camera between following the Player and ignoring it. Selection is untouched. */
@@ -1321,10 +1366,14 @@ export class OfficeState {
       this.greeter = null;
     }
 
-    // The Player runs its own update: steered by the held key, never the agents' FSM.
+    // The Player runs its own update, never the agents' FSM: steered by the
+    // held key in the camera's player mode, standing (after the step in
+    // progress) while the keys steer an agent instead.
+    this.resolveSteeredAgent();
     if (this.player) {
       tickBlink(this.player, dt, false);
-      updatePlayer(this.player, dt, this.playerHeldDir, this.tileMap, this.blockedTiles);
+      const dir = this.keysSteerAgents() ? null : this.heldDir;
+      updatePlayer(this.player, dt, dir, this.tileMap, this.blockedTiles);
     }
 
     const toDelete: number[] = [];
@@ -1336,7 +1385,12 @@ export class OfficeState {
         continue; // skip normal FSM while the effect is (or just was) active
       }
 
-      if (ch.isSubagent) {
+      if (ch.id === this.steeredAgentId) {
+        // Taken over by the keys: its own seat stays walkable for it.
+        this.withOwnSeatUnblocked(ch, () =>
+          updatePlayer(ch, dt, this.heldDir, this.tileMap, this.blockedTiles),
+        );
+      } else if (ch.isSubagent) {
         const lead = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
         // Helpers gather around the lead's seat, not the lead: an idle lead
         // wanders, and its helpers should not trail it around the office.

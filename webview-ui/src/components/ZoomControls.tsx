@@ -163,8 +163,8 @@ export function ZoomControls({ zoom, onZoomChange, sidebar, camera }: ZoomContro
             className="border-border! shadow-pixel mt-4"
             title={
               camera.mode === 'player'
-                ? 'Camera follows you (click for a free camera)'
-                : 'Free camera (click to follow you)'
+                ? 'Camera follows you: WASD / arrows walk your character (click for a free camera)'
+                : 'Free camera: WASD / arrows walk the selected agent (click to follow you)'
             }
           >
             <PixelIcon name={camera.mode === 'player' ? 'cameraPlayer' : 'cameraFree'} />

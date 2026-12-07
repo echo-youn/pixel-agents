@@ -18,7 +18,7 @@ import { PLAYER_ID } from '../src/constants.js';
 import { OfficeState } from '../src/office/engine/officeState.js';
 import { isWalkable } from '../src/office/layout/tileMap.js';
 import type { Character, OfficeLayout } from '../src/office/types.js';
-import { Direction, TILE_SIZE, TileType } from '../src/office/types.js';
+import { CharacterState, Direction, TILE_SIZE, TileType } from '../src/office/types.js';
 
 function floorLayout(cols = 9, rows = 7): OfficeLayout {
   return {
@@ -83,11 +83,11 @@ test('spawnPlayer twice keeps one player where it stands, under the new name', (
 
 test('a held direction walks the player; releasing it stops the player on a tile', () => {
   const { os, player } = office();
-  os.setPlayerHeldDirection(Direction.RIGHT);
+  os.setHeldDirection(Direction.RIGHT);
   run(os, 1);
   assert.ok(player.tileCol > 1, 'walked right');
   assert.equal(player.tileRow, 1);
-  os.setPlayerHeldDirection(null);
+  os.setHeldDirection(null);
   run(os, 1);
   const col = player.tileCol;
   run(os, 1);
@@ -126,9 +126,6 @@ test('free mode: the camera ignores the player', () => {
   const { os } = office();
   os.setCameraMode('free');
   assert.equal(os.cameraFollowTarget(), undefined);
-  os.setPlayerHeldDirection(Direction.RIGHT);
-  run(os, 1);
-  assert.equal(os.cameraFollowTarget(), undefined, 'walking does not take the camera');
   os.selectAndFollow(1);
   assert.equal(os.cameraFollowTarget(), os.characters.get(1));
   os.breakCameraFollow();
@@ -146,7 +143,7 @@ test('player mode without a player behaves as free', () => {
 
 test('removePlayer drops the held direction: a player spawned later stands still', () => {
   const { os } = office();
-  os.setPlayerHeldDirection(Direction.RIGHT);
+  os.setHeldDirection(Direction.RIGHT);
   os.removePlayer();
   os.spawnPlayer('echo');
   const player = os.player!;
@@ -158,7 +155,7 @@ test('removePlayer drops the held direction: a player spawned later stands still
 test('walking and switching modes do not change the selected agent', () => {
   const { os } = office();
   os.selectedAgentId = 1;
-  os.setPlayerHeldDirection(Direction.DOWN);
+  os.setHeldDirection(Direction.DOWN);
   run(os, 1);
   os.setCameraMode('free');
   os.setCameraMode('player');
@@ -169,9 +166,9 @@ test('a layout edit under the player relocates it to a walkable tile', () => {
   const { os, player } = office();
   const layout = floorLayout();
   layout.tiles[1 * layout.cols + 1] = TileType.WALL;
-  os.setPlayerHeldDirection(Direction.RIGHT);
+  os.setHeldDirection(Direction.RIGHT);
   run(os, 0.1); // mid-step when the layout changes
-  os.setPlayerHeldDirection(null);
+  os.setHeldDirection(null);
   os.rebuildFromLayout(layout);
   layout.tiles[1 * layout.cols + 2] = TileType.WALL;
   os.rebuildFromLayout(layout);
@@ -203,7 +200,137 @@ test('a layout that loses every walkable tile leaves the player where it is, wit
   const layout = floorLayout();
   layout.tiles.fill(TileType.VOID);
   assert.doesNotThrow(() => os.rebuildFromLayout(layout));
-  os.setPlayerHeldDirection(Direction.RIGHT);
+  os.setHeldDirection(Direction.RIGHT);
   assert.doesNotThrow(() => run(os, 0.5));
   assert.deepEqual([player.tileCol, player.tileRow], [1, 1]);
+});
+
+// ── Free mode: the keys steer the selected agent ─────────────────────────
+
+/** A free-camera office: Player at (1,1), agent 1 standing idle at (4,3). */
+function freeOffice(): { os: OfficeState; player: Character; agent: Character } {
+  const { os, player } = office();
+  os.setCameraMode('free');
+  const agent = os.characters.get(1)!;
+  teleport(agent, 4, 3);
+  agent.isActive = false;
+  agent.state = CharacterState.IDLE;
+  return { os, player, agent };
+}
+
+test('free mode: the keys do not move the player', () => {
+  const { os, player } = freeOffice();
+  os.setHeldDirection(Direction.RIGHT);
+  run(os, 1);
+  assert.deepEqual([player.tileCol, player.tileRow], [1, 1]);
+});
+
+test('switching to free mode mid-step lets the player finish its step, then stand', () => {
+  const { os, player } = office();
+  os.setHeldDirection(Direction.RIGHT);
+  run(os, 0.1);
+  os.setCameraMode('free');
+  run(os, 2);
+  assert.deepEqual([player.tileCol, player.tileRow], [2, 1]);
+  assert.equal(player.state, CharacterState.IDLE);
+});
+
+test('free mode: the keys steer the selected agent, which then stays where it is left', () => {
+  const { os, agent } = freeOffice();
+  os.selectedAgentId = 1;
+  os.setHeldDirection(Direction.RIGHT);
+  run(os, 0.5);
+  os.setHeldDirection(null);
+  run(os, 1);
+  assert.equal(agent.tileRow, 3);
+  assert.ok(agent.tileCol > 4, 'walked right');
+  assert.equal(os.steeredAgentId, 1);
+  // No wandering and no walk back to work while it stays selected.
+  const at = [agent.tileCol, agent.tileRow];
+  os.setAgentActive(1, true);
+  run(os, 30);
+  assert.deepEqual([agent.tileCol, agent.tileRow], at);
+  assert.equal(agent.state, CharacterState.IDLE);
+});
+
+test('free mode: with no agent selected the keys steer nothing', () => {
+  const { os, agent } = freeOffice();
+  agent.wanderTimer = 1000; // keep the idle agent from wandering off by itself
+  os.setHeldDirection(Direction.RIGHT);
+  run(os, 1);
+  assert.equal(os.steeredAgentId, null);
+  assert.deepEqual([agent.tileCol, agent.tileRow], [4, 3]);
+});
+
+test('an agent only selected (no key yet) keeps its own behaviour', () => {
+  const { os, agent } = freeOffice();
+  os.selectedAgentId = 1;
+  os.setAgentActive(1, true); // no seat in this office: it works where it stands
+  run(os, 1);
+  assert.equal(os.steeredAgentId, null);
+  assert.equal(agent.state, CharacterState.TYPE);
+});
+
+test('deselecting hands a steered agent back to its own behaviour', () => {
+  const { os, agent } = freeOffice();
+  os.selectedAgentId = 1;
+  os.setAgentActive(1, true);
+  os.setHeldDirection(Direction.RIGHT);
+  run(os, 0.5);
+  os.setHeldDirection(null);
+  run(os, 2);
+  assert.equal(agent.state, CharacterState.IDLE, 'still steered: standing, not working');
+  os.selectedAgentId = null;
+  run(os, 2);
+  assert.equal(os.steeredAgentId, null);
+  assert.equal(agent.state, CharacterState.TYPE, 'back to work');
+});
+
+test('switching back to player mode releases the steered agent and the keys move the player again', () => {
+  const { os, player, agent } = freeOffice();
+  os.selectedAgentId = 1;
+  os.setHeldDirection(Direction.RIGHT);
+  run(os, 0.5);
+  os.setCameraMode('player');
+  const col = agent.tileCol;
+  agent.wanderTimer = 1000;
+  run(os, 1);
+  assert.equal(os.steeredAgentId, null);
+  assert.ok(agent.tileCol <= col + 1, 'the agent only finishes its step');
+  assert.ok(player.tileCol > 1, 'the player walks');
+});
+
+test('taking over an agent mid-walk drops the rest of its own path', () => {
+  const { os, agent } = freeOffice();
+  agent.state = CharacterState.WALK;
+  agent.path = [
+    { col: 5, row: 3 },
+    { col: 6, row: 3 },
+    { col: 7, row: 3 },
+  ];
+  os.selectedAgentId = 1;
+  os.setHeldDirection(Direction.UP);
+  run(os, 1);
+  os.setHeldDirection(null);
+  run(os, 1);
+  assert.equal(agent.tileCol, 5, 'finished the step in progress only');
+  assert.ok(agent.tileRow < 3, 'then walked up');
+});
+
+test('a sub-agent is never steered', () => {
+  const { os } = freeOffice();
+  const subId = os.addSubagent(1, 'tool-1');
+  os.selectedAgentId = subId;
+  os.setHeldDirection(Direction.RIGHT);
+  run(os, 1);
+  assert.equal(os.steeredAgentId, null);
+});
+
+test('keys steer agents only in free mode, in an office with a player', () => {
+  const { os } = office();
+  assert.equal(os.keysSteerAgents(), false, 'player mode');
+  os.setCameraMode('free');
+  assert.equal(os.keysSteerAgents(), true);
+  os.removePlayer();
+  assert.equal(os.keysSteerAgents(), false, 'no player: the office as it always was');
 });

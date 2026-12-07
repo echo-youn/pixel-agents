@@ -20,11 +20,11 @@ function takesKeys(el: Element | null): boolean {
 }
 
 /**
- * Steer the Player with WASD and the arrow keys.
+ * Steer with WASD and the arrow keys: the Player in the camera's player
+ * mode, the selected agent in free mode (`OfficeState` decides which).
  *
  * Listens on the window and hands `officeState` the direction the held keys
- * ask for (`setPlayerHeldDirection`); the Player itself moves in the office's
- * update. A direction key that steers is `preventDefault`ed, so the arrows do
+ * ask for (`setHeldDirection`); the characters move in the office's update. A direction key that steers is `preventDefault`ed, so the arrows do
  * not scroll the page.
  *
  * Keys never steer — and every held key is dropped — while:
@@ -34,7 +34,7 @@ function takesKeys(el: Element | null): boolean {
  * - the window lost focus or the page was hidden (the key-up would never
  *   arrive, and the Player would walk on by itself).
  *
- * @param enabled Whether the keys may steer the Player right now.
+ * @param enabled Whether the keys may steer right now.
  */
 export function usePlayerKeys(officeState: OfficeState, enabled: boolean): void {
   useEffect(() => {
@@ -42,7 +42,7 @@ export function usePlayerKeys(officeState: OfficeState, enabled: boolean): void 
     let held: string[] = [];
     const apply = (next: string[]) => {
       held = next;
-      officeState.setPlayerHeldDirection(heldDirection(held));
+      officeState.setHeldDirection(heldDirection(held));
     };
     const drop = () => apply([]);
 
