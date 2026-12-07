@@ -8,6 +8,7 @@ import {
   ZOOM_MIN,
 } from '../constants.js';
 import type { CameraMode } from '../office/cameraMode.js';
+import { MapPicker, type MapPickerModel } from './MapPicker.js';
 import { Button } from './ui/Button.js';
 import { PixelIcon } from './ui/PixelIcon.js';
 import { PixelText } from './ui/PixelText.js';
@@ -19,6 +20,8 @@ interface ZoomControlsProps {
   sidebar?: { open: boolean; onToggle: () => void };
   /** The camera mode's toggle, below the zoom buttons (only where the office has a Player). */
   camera?: { mode: CameraMode; onToggle: () => void };
+  /** The map picker, below the camera toggle (it draws nothing in an office with one map). */
+  maps?: MapPickerModel;
 }
 
 /**
@@ -90,7 +93,7 @@ export function MobileZoomLevel({ zoom }: { zoom: number }) {
   );
 }
 
-export function ZoomControls({ zoom, onZoomChange, sidebar, camera }: ZoomControlsProps) {
+export function ZoomControls({ zoom, onZoomChange, sidebar, camera, maps }: ZoomControlsProps) {
   const flash = useZoomFlash(zoom);
   const [hovered, setHovered] = useState(false);
   // Bumped per toggle: remounts the icon so its pop plays (never on first paint).
@@ -170,6 +173,7 @@ export function ZoomControls({ zoom, onZoomChange, sidebar, camera }: ZoomContro
             <PixelIcon name={camera.mode === 'player' ? 'cameraPlayer' : 'cameraFree'} />
           </Button>
         )}
+        {maps && <MapPicker {...maps} className={camera ? '' : 'mt-4'} />}
       </div>
     </>
   );

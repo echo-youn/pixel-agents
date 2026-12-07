@@ -79,6 +79,12 @@ export const SEAT_OWN_COLOR = 'rgba(0, 127, 212, 0.35)';
 export const SEAT_AVAILABLE_COLOR = 'rgba(0, 200, 80, 0.35)';
 export const SEAT_BUSY_COLOR = 'rgba(220, 50, 50, 0.35)';
 export const GRID_LINE_COLOR = 'rgba(255,255,255,0.12)';
+/** A portal that leads somewhere (linked with a portal of another map that points back). */
+export const PORTAL_LINKED_COLOR = 'rgba(110, 200, 255, 0.9)';
+/** A portal that leads nowhere yet. */
+export const PORTAL_UNLINKED_COLOR = 'rgba(170, 170, 185, 0.7)';
+/** The outline of the portal selected in the layout editor. */
+export const PORTAL_SELECTED_COLOR = 'rgba(255, 255, 255, 0.95)';
 export const VOID_TILE_OUTLINE_COLOR = 'rgba(255,255,255,0.08)';
 export const VOID_TILE_DASH_PATTERN: [number, number] = [2, 2];
 export const GHOST_BORDER_HOVER_FILL = 'rgba(60, 130, 220, 0.25)';

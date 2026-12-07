@@ -312,6 +312,11 @@
     top: calc(env(safe-area-inset-top, 0px) + 8px);
   }
 
+  /* The phone's map button: one row (a 40px button + 8px) under the menu button. */
+  .mobile-map-top {
+    top: calc(env(safe-area-inset-top, 0px) + 56px);
+  }
+
   /* Same, for the mobile terminal pane wrappers (4px base, matches inset-4). */
   .mobile-safe-pane-top {
     top: calc(env(safe-area-inset-top, 0px) + 4px);

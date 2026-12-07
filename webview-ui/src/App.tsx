@@ -12,6 +12,7 @@ import { DirectoryModal } from './components/DirectoryModal.js';
 import { EditActionBar } from './components/EditActionBar.js';
 import { IntroBubble } from './components/IntroBubble.js';
 import { LoadingScene } from './components/LoadingScene.js';
+import { MapPicker } from './components/MapPicker.js';
 import { MigrationNotice } from './components/MigrationNotice.js';
 import { SettingsModal } from './components/SettingsModal.js';
 import { TerminalDrawer } from './components/TerminalDrawer.js';
@@ -33,6 +34,7 @@ import { useIntroTour } from './hooks/useIntroTour.js';
 import { useIsMobile } from './hooks/useIsMobile.js';
 import { useKeyboardViewport } from './hooks/useKeyboardViewport.js';
 import { useLaunchActions } from './hooks/useLaunchActions.js';
+import { useOfficeMaps } from './hooks/useOfficeMaps.js';
 import { usePlayerKeys } from './hooks/usePlayerKeys.js';
 import { popClass, usePresence } from './hooks/usePresence.js';
 import { useTerminalDrawer } from './hooks/useTerminalDrawer.js';
@@ -217,7 +219,9 @@ function App() {
   const { showTerminal: showMobileTerminal } = mobileShell;
   useEffect(() => {
     if (!lastLaunched) return;
-    getOfficeState().selectAndFollow(lastLaunched.agentId);
+    // Not across maps: a launch made while the office shows another map
+    // (the Player is out) leaves it there.
+    getOfficeState().selectAndFollow(lastLaunched.agentId, { switchMap: false });
     if (isMobile) showMobileTerminal();
     // Keyed on the launch alone: a later breakpoint change must not slide.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -463,6 +467,21 @@ function App() {
     [cameraMode, changeCameraMode],
   );
 
+  // The office's maps. Showing another one can take the camera off the Player
+  // (the map button, a card of an agent on another map — OfficeState.showMap);
+  // that mode change is remembered here, the one place every such path meets.
+  const officeMaps = useOfficeMaps(officeState);
+  useEffect(() => {
+    if (officeState.cameraMode !== cameraMode) changeCameraMode(officeState.cameraMode);
+    // Keyed on the shown map alone: the camera mode's own changes go the other way.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [officeMaps.shownId]);
+  const pickMap = useCallback((mapId: string) => void officeState.showMap(mapId), [officeState]);
+  const mapPicker = useMemo(
+    () => ({ list: officeMaps.list, shownId: officeMaps.shownId, onPick: pickMap }),
+    [officeMaps, pickMap],
+  );
+
   // WASD / arrows steer the Player (or, with a free camera, the selected
   // agent), except under anything that takes the keys for itself: the layout
   // editor's shortcuts, a modal, the Intro.
@@ -611,13 +630,18 @@ function App() {
           {/* Mobile: pinch replaces the zoom buttons, and the toolbar's
                 jobs move to the card bar (+) and the floating Settings button. */}
           {isMobile ? (
-            <MobileZoomLevel zoom={editor.zoom} />
+            <>
+              <MobileZoomLevel zoom={editor.zoom} />
+              {/* The phone has no zoom stack: the map button sits under the menu button. */}
+              <MapPicker {...mapPicker} className="absolute left-8 z-20 mobile-map-top" />
+            </>
           ) : (
             <ZoomControls
               zoom={editor.zoom}
               onZoomChange={editor.handleZoomChange}
               sidebar={hasSidebar ? { open: sidebar.open, onToggle: sidebar.toggle } : undefined}
               camera={hasPlayer ? { mode: cameraMode, onToggle: toggleCameraMode } : undefined}
+              maps={mapPicker}
             />
           )}
 

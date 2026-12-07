@@ -14,11 +14,11 @@ import {
   restoreAgent,
   staleAgentIds,
 } from '../office/engine/existingAgents.js';
+import { applyLayoutLoaded, applyMapsLoaded } from '../office/engine/mapMessages.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { setGhostHeadlessAgents as setRendererGhostHeadlessAgents } from '../office/engine/renderer.js';
 import { setFloorSprites } from '../office/floorTiles.js';
 import { buildDynamicCatalog } from '../office/layout/furnitureCatalog.js';
-import { migrateLayoutColors } from '../office/layout/layoutSerializer.js';
 import { setCarpetSprites } from '../office/sprites/carpetTiles.js';
 import { setPetTemplates } from '../office/sprites/petSpriteData.js';
 import {
@@ -398,21 +398,28 @@ export function useExtensionMessages(
         return;
       }
 
+      if (msg.type === 'mapsLoaded') {
+        // The maps beside the main one. Skipped, like an external layout,
+        // while the editor has unsaved changes it would overwrite.
+        if (isEditDirty?.()) {
+          console.log('[Webview] Skipping external maps update — editor has unsaved changes');
+          return;
+        }
+        applyMapsLoaded(os, msg.maps, msg.mainName);
+        return;
+      }
+
       if (msg.type === 'layoutLoaded') {
         // Skip external layout updates while editor has unsaved changes
         if (layoutReadyRef.current && isEditDirty?.()) {
           console.log('[Webview] Skipping external layout update — editor has unsaved changes');
           return;
         }
-        const rawLayout = msg.layout as OfficeLayout | null;
-        const layout = rawLayout && rawLayout.version === 1 ? migrateLayoutColors(rawLayout) : null;
-        if (layout) {
-          os.rebuildMap(MAIN_MAP_ID, layout);
-          onLayoutLoaded?.(layout);
-        } else {
-          // Default layout — snapshot whatever OfficeState built
-          onLayoutLoaded?.(os.getLayout());
-        }
+        // The main map's layout, whatever map is shown. The editor's saved
+        // checkpoint is the shown map's, so it takes this one only while the
+        // main map is on screen (null = the default layout OfficeState built).
+        const layout = applyLayoutLoaded(os, msg.layout);
+        if (os.shownMapId === MAIN_MAP_ID) onLayoutLoaded?.(layout ?? os.getLayout());
         // Add buffered agents now that layout (and seats) are correct
         for (const p of pendingAgents) restoreAgent(os, p);
         pendingAgents = [];

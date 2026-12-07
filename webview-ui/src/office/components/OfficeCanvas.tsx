@@ -167,7 +167,12 @@ export function OfficeCanvas({
         // In the camera's player mode the Player is the target instead: a
         // mouse drag leaves that mode (OfficeState.manualPan), a touch pan is
         // drawn back to the Player (OfficeState.cameraFocus).
+        // A change of the shown map jumps there instead of drifting: the two
+        // maps share no space to travel through.
+        const snap = officeState.cameraSnapPending;
+        officeState.cameraSnapPending = false;
         const cameraFocus = officeState.cameraFocus();
+        if (!cameraFocus && snap) panRef.current = { x: 0, y: 0 }; // the map, centred
         if (cameraFocus) {
           const layout = officeState.getLayout();
           const mapW = layout.cols * TILE_SIZE * zoom;
@@ -177,8 +182,9 @@ export function OfficeCanvas({
           const dx = targetX - panRef.current.x;
           const dy = targetY - panRef.current.y;
           if (
-            Math.abs(dx) < CAMERA_FOLLOW_SNAP_THRESHOLD &&
-            Math.abs(dy) < CAMERA_FOLLOW_SNAP_THRESHOLD
+            snap ||
+            (Math.abs(dx) < CAMERA_FOLLOW_SNAP_THRESHOLD &&
+              Math.abs(dy) < CAMERA_FOLLOW_SNAP_THRESHOLD)
           ) {
             panRef.current = { x: targetX, y: targetY };
           } else {
@@ -220,6 +226,7 @@ export function OfficeCanvas({
           showAreas,
           activeAreaLabel,
           officeState.pets,
+          officeState.shownPortals(),
         );
         offsetRef.current = { x: offsetX, y: offsetY };
 

@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 
 import { beforeAll, test } from 'vitest';
 
+import { applyLayoutLoaded, applyMapsLoaded } from '../src/office/engine/mapMessages.js';
 import { OfficeState } from '../src/office/engine/officeState.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
 import { buildDynamicCatalog } from '../src/office/layout/furnitureCatalog.js';
@@ -388,4 +389,67 @@ test('each map keeps its own pets out of the other', () => {
   os.setShownMap('m2');
   assert.deepEqual(os.pets, []);
   assert.deepEqual(os.getLayouts().get('main')!.pets, []);
+});
+
+test('shown-map listeners hear each change once', () => {
+  const os = office();
+  const heard: string[] = [];
+  const stop = os.subscribeShownMap((id) => heard.push(id));
+  os.setShownMap('m2');
+  os.setShownMap('m2');
+  os.setShownMap('nope');
+  assert.deepEqual(heard, ['m2']);
+  os.setExtraMaps([]); // the shown map is deleted
+  assert.deepEqual(heard, ['m2', 'main']);
+  stop();
+  os.setExtraMaps([garden()]);
+  os.setShownMap('m2');
+  assert.deepEqual(heard, ['m2', 'main']);
+});
+
+test('a main layout that arrives while another map is shown changes the main map only', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'g', true);
+  os.setShownMap('m2');
+  const shownBefore = os.getLayouts().get('m2');
+  const changedMain = layoutWith({ a: [2, 2], b: [4, 2], c: [6, 2] });
+
+  const applied = applyLayoutLoaded(os, changedMain);
+
+  assert.ok(applied);
+  assert.equal(os.getLayouts().get('m2'), shownBefore);
+  assert.equal(os.getLayout(), shownBefore, 'the shown map is still the Garden');
+  assert.equal(os.getLayouts().get('main')!.furniture.length, 3);
+  assert.equal(os.shownMapId, 'm2');
+  assert.equal(ch(os, 1).seatId, 'g');
+  assert.equal(os.mapOfSeat('c'), 'main');
+});
+
+test('a main layout of an unknown version is not applied', () => {
+  const os = office();
+  const before = os.getLayouts().get('main');
+  assert.equal(applyLayoutLoaded(os, { ...mainLayout(), version: 2 }), null);
+  assert.equal(applyLayoutLoaded(os, null), null);
+  assert.equal(os.getLayouts().get('main'), before);
+});
+
+test("mapsLoaded brings in the valid maps and the main map's name", () => {
+  const os = new OfficeState(mainLayout());
+  applyMapsLoaded(
+    os,
+    [
+      { id: 'm2', name: 'Garden', layout: gardenLayout() },
+      { id: 'm3', name: 'Broken', layout: { version: 9 } },
+      { id: 'm4', name: 'No layout' },
+      'junk',
+    ],
+    'HQ',
+  );
+  assert.deepEqual(os.getMaps(), [
+    { id: 'main', name: 'HQ' },
+    { id: 'm2', name: 'Garden' },
+  ]);
+  assert.equal(os.mapOfSeat('g'), 'm2');
+  assert.doesNotThrow(() => applyMapsLoaded(os, 'junk', undefined));
+  assert.deepEqual(os.getMaps(), [{ id: 'main', name: 'Office' }]);
 });

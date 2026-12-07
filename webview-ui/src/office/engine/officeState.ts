@@ -236,6 +236,8 @@ export class OfficeState {
   private activeMapId: string = MAIN_MAP_ID;
   /** Every map by id, the main one first. */
   private maps = new Map<string, MapRuntime>();
+  private readonly shownMapListeners = new Set<(mapId: string) => void>();
+  private readonly mapsListeners = new Set<() => void>();
 
   setAreaMappings(mappings: Record<string, string[]>): void {
     this.areaMappings = mappings;
@@ -358,6 +360,35 @@ export class OfficeState {
     this.shownMapId = mapId;
     this.cameraSnapPending = true;
     this.forgetSelectionElsewhere();
+    for (const listener of this.shownMapListeners) listener(mapId);
+  }
+
+  /** Observe changes of the shown map (the map button, the editor). Returns the unsubscribe. */
+  subscribeShownMap(listener: (mapId: string) => void): () => void {
+    this.shownMapListeners.add(listener);
+    return () => this.shownMapListeners.delete(listener);
+  }
+
+  /** Observe changes of the map list — maps added, dropped or renamed (setExtraMaps). Returns the unsubscribe. */
+  subscribeMaps(listener: () => void): () => void {
+    this.mapsListeners.add(listener);
+    return () => this.mapsListeners.delete(listener);
+  }
+
+  /**
+   * The shown map's portals as the renderer draws them: `linked` says whether
+   * stepping on one leads somewhere (portals.ts linkedPortal).
+   */
+  shownPortals(): Array<{ id: string; col: number; row: number; linked: boolean }> {
+    const portals = this.layout.portals;
+    if (!portals || portals.length === 0) return [];
+    const layouts = this.getLayouts();
+    return portals.map(({ id, col, row }) => ({
+      id,
+      col,
+      row,
+      linked: linkedPortal(layouts, { mapId: this.shownMapId, portalId: id }) !== null,
+    }));
   }
 
   /**
@@ -387,6 +418,7 @@ export class OfficeState {
       rt.source = source;
       this.rebuildMap(map.id, map.layout);
     }
+    for (const listener of this.mapsListeners) listener();
   }
 
   /**
