@@ -104,6 +104,7 @@ components:
         - $ref: '#/components/schemas/AgentTitle'
         # Layout
         - $ref: '#/components/schemas/LayoutLoaded'
+        - $ref: '#/components/schemas/MapsLoaded'
         # Assets
         - $ref: '#/components/schemas/FurnitureAssetsLoaded'
         - $ref: '#/components/schemas/CharacterProfilesLoaded'
@@ -148,6 +149,9 @@ components:
         - $ref: '#/components/schemas/CloseAgent'
         - $ref: '#/components/schemas/SaveAgentSeats'
         - $ref: '#/components/schemas/SaveLayout'
+        - $ref: '#/components/schemas/SaveMap'
+        - $ref: '#/components/schemas/SetMapName'
+        - $ref: '#/components/schemas/RemoveMap'
         - $ref: '#/components/schemas/SaveCharacterProfiles'
         - $ref: '#/components/schemas/SetSoundEnabled'
         - $ref: '#/components/schemas/SetLastSeenVersion'
@@ -521,6 +525,40 @@ components:
             - type: 'null'
         wasReset:
           type: boolean
+
+    MapsLoaded:
+      description: |
+        The maps beside the main one (~/.pixel-agents/maps.json). The main map is
+        the layout of `layoutLoaded`; its id is always "main". Sent on
+        `webviewReady` before `layoutLoaded`, to read-only offices too, and
+        broadcast to every office after a map is saved, renamed or removed.
+      type: object
+      additionalProperties: false
+      required: [type, maps]
+      properties:
+        type:
+          const: mapsLoaded
+        maps:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfficeMap'
+        mainName:
+          type: string
+          description: The main map's name, when the user gave it one.
+
+    OfficeMap:
+      description: One map beside the main one.
+      type: object
+      additionalProperties: false
+      required: [id, name, layout]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        layout:
+          type: object
+          description: Opaque layout object; format owned by the rendering layer.
 
     FurnitureAssetsLoaded:
       description: Furniture catalog and sprite data, sent once after webviewReady.
@@ -1337,6 +1375,55 @@ components:
         layout:
           type: object
           description: Opaque layout object; format owned by the rendering layer.
+
+    SaveMap:
+      description: |
+        Create or replace a map beside the main one (~/.pixel-agents/maps.json).
+        The main map is saved with `saveLayout`. A save that persisted is
+        broadcast as `mapsLoaded`; a refused one (id "main" or empty, an invalid
+        name, a layout that is not an object, more maps than the office holds, or
+        a maps.json that cannot be read) is answered to the sender alone with the
+        maps still saved.
+      type: object
+      additionalProperties: false
+      required: [type, id, name, layout]
+      properties:
+        type:
+          const: saveMap
+        id:
+          type: string
+        name:
+          type: string
+        layout:
+          type: object
+          description: Opaque layout object; format owned by the rendering layer.
+
+    SetMapName:
+      description: |
+        Rename a map; id "main" names the main one. Answered like `saveMap`.
+      type: object
+      additionalProperties: false
+      required: [type, id, name]
+      properties:
+        type:
+          const: setMapName
+        id:
+          type: string
+        name:
+          type: string
+
+    RemoveMap:
+      description: |
+        Delete a map beside the main one; the main map is never deleted.
+        Answered like `saveMap`.
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: removeMap
+        id:
+          type: string
 
     SaveCharacterProfiles:
       description: |

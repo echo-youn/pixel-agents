@@ -37,6 +37,7 @@ import {
 import { collectDirectorySuggestions } from './directorySuggestions.js';
 import { hostDirectory } from './hostDirectory.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
+import { handleMapsClientMessage, mapsLoadedMessage } from './mapsPersistence.js';
 import { getPaletteCount } from './paletteAssigner.js';
 import { playerName } from './playerName.js';
 import type { ConsentEffects } from './providers/hook/consentExecutor.js';
@@ -286,6 +287,14 @@ export function handleClientMessage(
         // watcher (the standalone server has none), so don't silence it.
         writeLayoutToFile(msg.layout as Record<string, unknown>, { reportToWatchers: true });
       }
+      break;
+
+    case 'saveMap':
+    case 'setMapName':
+    case 'removeMap':
+      // Shared with the VS Code adapter. A change that lands is broadcast to every
+      // office; a refused one is answered to this client.
+      handleMapsClientMessage(msg, { broadcast: (message) => store.broadcast(message), send });
       break;
 
     case 'saveCharacterProfiles':
@@ -762,6 +771,9 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
 
   // 7. Layout last (see step 3): flushes the webview's buffered existingAgents
   // into characters once seats are rebuilt.
+  // The maps beside the main one go first: the layout that follows flushes
+  // the buffered agents, and their seats may be on any map.
+  send(mapsLoadedMessage());
   const savedLayout = readLayoutFromFile();
   send({ type: 'layoutLoaded', layout: savedLayout ?? cache?.defaultLayout ?? null });
 

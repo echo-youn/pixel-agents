@@ -201,6 +201,8 @@ export const STANDALONE_TOKEN_FILE_NAME = 'standalone-token';
 // ── ~/.pixel-agents Persistence ────────────────────────────
 export const PIXEL_AGENTS_DIR = '.pixel-agents';
 export const LAYOUT_FILE_NAME = 'layout.json';
+/** The maps beside the main one (the main map is layout.json), under ~/.pixel-agents/. */
+export const MAPS_FILE_NAME = 'maps.json';
 export const JSON_FILE_POLL_INTERVAL_MS = 2000;
 export const LAYOUT_REVISION_KEY = 'layoutRevision';
 export const CONFIG_FILE_NAME = 'config.json';
