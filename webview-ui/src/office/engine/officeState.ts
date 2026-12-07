@@ -385,6 +385,41 @@ export class OfficeState {
   }
 
   /**
+   * A click (not a phone tap) on the character of agent `id`.
+   *
+   * - In the camera's `player` mode, a click on a main agent or Teammate
+   *   takes it over: the camera goes `free` and the agent is selected and
+   *   followed, so the direction keys walk it from the next key on.
+   * - In `free` mode (with a Player), a click toggles the selection.
+   * - Otherwise — no Player, or a sub-agent clicked in `player` mode — the
+   *   click toggles the selection and raises the terminal, as it always did.
+   *
+   * @returns `raiseTerminal`: whether the caller should focus the agent's
+   *   terminal (never while the keys steer agents: it would take the
+   *   keyboard). `cameraModeChanged`: whether this click switched the mode to
+   *   `free`, for the caller to remember it.
+   */
+  clickAgent(id: number): { raiseTerminal: boolean; cameraModeChanged: boolean } {
+    const ch = this.characters.get(id);
+    const takeOver =
+      this.cameraMode === 'player' && this.player !== null && ch !== undefined && !ch.isSubagent;
+    if (takeOver) {
+      this.cameraMode = 'free';
+      this.selectedAgentId = id;
+      this.cameraFollowId = id;
+      return { raiseTerminal: false, cameraModeChanged: true };
+    }
+    if (this.selectedAgentId === id) {
+      this.selectedAgentId = null;
+      this.cameraFollowId = null;
+    } else {
+      this.selectedAgentId = id;
+      this.cameraFollowId = id;
+    }
+    return { raiseTerminal: !this.keysSteerAgents(), cameraModeChanged: false };
+  }
+
+  /**
    * Settle who the keys steer this frame: keep, take or release the steered
    * agent. Sub-agents and characters mid spawn/despawn are never steered.
    * Taking one over drops all of its own path but the step in progress.

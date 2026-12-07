@@ -317,6 +317,59 @@ test('taking over an agent mid-walk drops the rest of its own path', () => {
   assert.ok(agent.tileRow < 3, 'then walked up');
 });
 
+// ── Clicking a character ─────────────────────────────────────────────────
+
+test('player mode: a click on an agent frees the camera and selects it for the keys', () => {
+  const { os } = office();
+  const click = os.clickAgent(1);
+  assert.equal(os.cameraMode, 'free');
+  assert.equal(os.selectedAgentId, 1);
+  assert.equal(os.cameraFollowId, 1);
+  assert.deepEqual(click, { raiseTerminal: false, cameraModeChanged: true });
+  // The keys now walk it.
+  const agent = os.characters.get(1)!;
+  teleport(agent, 4, 3);
+  os.setHeldDirection(Direction.RIGHT);
+  run(os, 0.5);
+  assert.equal(os.steeredAgentId, 1);
+});
+
+test('player mode: a click on an agent already selected (from its card) still takes it over', () => {
+  const { os } = office();
+  os.selectAndFollow(1);
+  os.clickAgent(1);
+  assert.equal(os.cameraMode, 'free');
+  assert.equal(os.selectedAgentId, 1, 'not toggled off');
+});
+
+test('free mode: a click selects without raising the terminal; a second click deselects', () => {
+  const { os } = office();
+  os.setCameraMode('free');
+  assert.deepEqual(os.clickAgent(1), { raiseTerminal: false, cameraModeChanged: false });
+  assert.equal(os.selectedAgentId, 1);
+  os.clickAgent(1);
+  assert.equal(os.selectedAgentId, null);
+  assert.equal(os.cameraFollowId, null);
+});
+
+test('player mode: a click on a sub-agent keeps the mode and raises its terminal', () => {
+  const { os } = office();
+  const subId = os.addSubagent(1, 'tool-1');
+  assert.deepEqual(os.clickAgent(subId), { raiseTerminal: true, cameraModeChanged: false });
+  assert.equal(os.cameraMode, 'player');
+  assert.equal(os.selectedAgentId, subId);
+});
+
+test('an office without a player: a click toggles the selection and raises the terminal, as ever', () => {
+  const { os } = office();
+  os.removePlayer();
+  assert.deepEqual(os.clickAgent(1), { raiseTerminal: true, cameraModeChanged: false });
+  assert.equal(os.selectedAgentId, 1);
+  assert.deepEqual(os.clickAgent(1), { raiseTerminal: true, cameraModeChanged: false });
+  assert.equal(os.selectedAgentId, null);
+  assert.equal(os.cameraMode, 'player', 'the stored mode is untouched');
+});
+
 test('a sub-agent is never steered', () => {
   const { os } = freeOffice();
   const subId = os.addSubagent(1, 'tool-1');

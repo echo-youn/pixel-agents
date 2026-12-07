@@ -163,7 +163,7 @@ export function ZoomControls({ zoom, onZoomChange, sidebar, camera }: ZoomContro
             className="border-border! shadow-pixel mt-4"
             title={
               camera.mode === 'player'
-                ? 'Camera follows you: WASD / arrows walk your character (click for a free camera)'
+                ? 'Camera follows you: WASD / arrows walk your character (click here, or an agent, for a free camera)'
                 : 'Free camera: WASD / arrows walk the selected agent (click to follow you)'
             }
           >

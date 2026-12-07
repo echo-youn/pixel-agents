@@ -11,6 +11,7 @@ import {
 } from '../../constants.js';
 import { unlockAudio } from '../../notificationSound.js';
 import { transport } from '../../transport/index.js';
+import type { CameraMode } from '../cameraMode.js';
 import { furnitureAt } from '../editor/editorActions.js';
 import { buildEditorRenderState } from '../editor/editorRenderState.js';
 import type { EditorState, SelectionButton } from '../editor/editorState.js';
@@ -37,6 +38,9 @@ function dragMoveCursor(editorState: EditorState): string {
 interface OfficeCanvasProps {
   officeState: OfficeState;
   onClick: (agentId: number) => void;
+  /** The office changed its camera mode by itself (a click on an agent took it
+   *  over, freeing the camera): the owner of the mode's state follows. */
+  onCameraModeChange?: (mode: CameraMode) => void;
   isEditMode: boolean;
   editorState: EditorState;
   onEditorTileAction: (col: number, row: number) => void;
@@ -65,6 +69,7 @@ interface OfficeCanvasProps {
 export function OfficeCanvas({
   officeState,
   onClick,
+  onCameraModeChange,
   isEditMode,
   editorState,
   onEditorTileAction,
@@ -633,18 +638,13 @@ export function OfficeCanvas({
           }
           return;
         }
-        // Toggle selection: click same agent deselects, different agent selects
-        if (officeState.selectedAgentId === hitId) {
-          officeState.selectedAgentId = null;
-          officeState.cameraFollowId = null;
-        } else {
-          officeState.selectedAgentId = hitId;
-          officeState.cameraFollowId = hitId;
-        }
-        // While the keys steer the selected agent (free camera), a click only
-        // selects: raising its terminal would take the keyboard away. Its
-        // card still opens the terminal.
-        if (!officeState.keysSteerAgents()) onClick(hitId); // still focus terminal
+        // Select (a repeat click deselects) and focus the terminal — except
+        // where the keys steer agents: there a click takes the agent over
+        // (freeing the camera from the Player if it followed it) and leaves
+        // the keyboard in the office. Its card still opens the terminal.
+        const click = officeState.clickAgent(hitId);
+        if (click.cameraModeChanged) onCameraModeChange?.(officeState.cameraMode);
+        if (click.raiseTerminal) onClick(hitId);
         return;
       }
 
@@ -697,7 +697,7 @@ export function OfficeCanvas({
         officeState.cameraFollowId = null;
       }
     },
-    [officeState, onClick, screenToWorld, screenToTile, tapSelectsFirst],
+    [officeState, onClick, onCameraModeChange, screenToWorld, screenToTile, tapSelectsFirst],
   );
 
   const handleClick = useCallback(

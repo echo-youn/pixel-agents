@@ -452,13 +452,15 @@ function App() {
   // The camera's mode (following the Player, or free), remembered per browser.
   const [cameraMode, setCameraMode] = useState<CameraMode>(loadCameraMode);
   useEffect(() => officeState.setCameraMode(cameraMode), [officeState, cameraMode]);
-  const toggleCameraMode = useCallback(() => {
-    setCameraMode((mode) => {
-      const next = mode === 'player' ? 'free' : 'player';
-      saveCameraMode(next);
-      return next;
-    });
+  // Also what a click on an agent reports after freeing the camera to take it over.
+  const changeCameraMode = useCallback((mode: CameraMode) => {
+    setCameraMode(mode);
+    saveCameraMode(mode);
   }, []);
+  const toggleCameraMode = useCallback(
+    () => changeCameraMode(cameraMode === 'player' ? 'free' : 'player'),
+    [cameraMode, changeCameraMode],
+  );
 
   // WASD / arrows steer the Player (or, with a free camera, the selected
   // agent), except under anything that takes the keys for itself: the layout
@@ -585,6 +587,7 @@ function App() {
       <OfficeCanvas
         officeState={officeState}
         onClick={handleClick}
+        onCameraModeChange={changeCameraMode}
         isEditMode={editor.isEditMode}
         editorState={editorState}
         onEditorTileAction={editor.handleEditorTileAction}
