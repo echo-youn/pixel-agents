@@ -1541,6 +1541,26 @@ describe('clientMessageHandler: read-only (untokened) clients', () => {
     });
     expect(sent[0]).toEqual({ type: 'officeAccess', readOnly: false });
   });
+
+  it("names the Player right after the access message, before the layout — privileged offices only (the name is the host's OS user)", () => {
+    handleClientMessage({ type: 'webviewReady' }, (m) => sent.push(m), {
+      store,
+      cache: null,
+      privileged: true,
+    });
+    expect(sent[1]).toEqual({ type: 'playerLoaded', name: expect.any(String) });
+    expect((sent[1].name as string).length).toBeGreaterThan(0);
+    const types = sent.map((m) => m.type);
+    expect(types.indexOf('playerLoaded')).toBeLessThan(types.indexOf('layoutLoaded'));
+
+    sent = [];
+    handleClientMessage({ type: 'webviewReady' }, (m) => sent.push(m), {
+      store,
+      cache: null,
+      privileged: false,
+    });
+    expect(sent.map((m) => m.type)).not.toContain('playerLoaded');
+  });
 });
 
 /**

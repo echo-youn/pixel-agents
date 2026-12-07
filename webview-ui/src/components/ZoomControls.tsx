@@ -7,6 +7,7 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
 } from '../constants.js';
+import type { CameraMode } from '../office/cameraMode.js';
 import { Button } from './ui/Button.js';
 import { PixelIcon } from './ui/PixelIcon.js';
 import { PixelText } from './ui/PixelText.js';
@@ -16,6 +17,8 @@ interface ZoomControlsProps {
   onZoomChange: (zoom: number) => void;
   /** The conversation sidebar's toggle, above the zoom buttons (only where there is a sidebar). */
   sidebar?: { open: boolean; onToggle: () => void };
+  /** The camera mode's toggle, below the zoom buttons (only where the office has a Player). */
+  camera?: { mode: CameraMode; onToggle: () => void };
 }
 
 /**
@@ -87,7 +90,7 @@ export function MobileZoomLevel({ zoom }: { zoom: number }) {
   );
 }
 
-export function ZoomControls({ zoom, onZoomChange, sidebar }: ZoomControlsProps) {
+export function ZoomControls({ zoom, onZoomChange, sidebar, camera }: ZoomControlsProps) {
   const flash = useZoomFlash(zoom);
   const [hovered, setHovered] = useState(false);
   // Bumped per toggle: remounts the icon so its pop plays (never on first paint).
@@ -149,6 +152,24 @@ export function ZoomControls({ zoom, onZoomChange, sidebar }: ZoomControlsProps)
             className="left-full top-1/2 -translate-y-1/2 ml-12"
           />
         </div>
+        {camera && (
+          <Button
+            size="icon_lg"
+            variant={camera.mode === 'player' ? 'active' : 'default'}
+            onClick={camera.onToggle}
+            aria-pressed={camera.mode === 'player'}
+            aria-label={camera.mode === 'player' ? 'Camera: following you' : 'Camera: free'}
+            data-testid="camera-mode-button"
+            className="border-border! shadow-pixel mt-4"
+            title={
+              camera.mode === 'player'
+                ? 'Camera follows you (click for a free camera)'
+                : 'Free camera (click to follow you)'
+            }
+          >
+            <PixelIcon name={camera.mode === 'player' ? 'cameraPlayer' : 'cameraFree'} />
+          </Button>
+        )}
       </div>
     </>
   );

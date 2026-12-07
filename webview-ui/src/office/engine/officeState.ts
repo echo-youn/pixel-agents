@@ -14,6 +14,7 @@ import {
   PET_HIT_HEIGHT,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
+import type { CameraMode } from '../cameraMode.js';
 import { contextUsedShare } from '../contextGauge.js';
 import { getAnimationFrames, getCatalogEntry, getOnStateType } from '../layout/furnitureCatalog.js';
 import {
@@ -42,6 +43,7 @@ import { tickBlink } from './blink.js';
 import { createCharacter, restInChair, updateCharacter, updateHelper } from './characters.js';
 import { advanceMatrixEffect, startMatrixEffect } from './matrixEffectState.js';
 import { createPet, updatePet } from './petEntity.js';
+import { createPlayer, updatePlayer } from './playerCharacter.js';
 import { anchorTile, closestFreeSeat } from './seatPlacement.js';
 
 /** Whether a character sits in a chair: helpers stand by their lead, and a
@@ -148,6 +150,21 @@ export class OfficeState {
   /** Latched by a manual pan during the ask: the user took the camera, so the
    *  overlay's per-frame updates stop re-centering. Reset on spawn/despawn. */
   private greeterCameraCancelled = false;
+
+  /**
+   * The Player: the character the user steers with the keyboard. Like the
+   * greeter it is deliberately NOT in `characters` — it has no session, seat
+   * or card — and joins the agents only in `getCharacters()`, to be drawn.
+   * Null where the office draws none (read-only, the phone shell, before the
+   * server named it).
+   */
+  player: Character | null = null;
+  /** The Player's name (playerLoaded: the host's OS user), shown over its head. */
+  playerName: string | null = null;
+  /** The direction the Player's keys ask for this frame, or null. */
+  private playerHeldDir: Direction | null = null;
+  /** Whether the camera follows the Player (`player`) or ignores it (`free`). */
+  cameraMode: CameraMode = 'player';
 
   setAreaMappings(mappings: Record<string, string[]>): void {
     this.areaMappings = mappings;
@@ -282,6 +299,94 @@ export class OfficeState {
 
     // Reconcile pets against the layout roster (handles editor add/remove)
     this.rebuildPetsFromLayout(layout);
+
+    // The Player moves with a grid that grew left/up, and off a tile the new
+    // layout made unwalkable. With no walkable tile left it stays where it is.
+    const player = this.player;
+    if (player) {
+      if (shift && (shift.col !== 0 || shift.row !== 0)) {
+        this.placePlayer(player, {
+          col: player.tileCol + shift.col,
+          row: player.tileRow + shift.row,
+        });
+      }
+      if (!isWalkable(player.tileCol, player.tileRow, this.tileMap, this.blockedTiles)) {
+        const tile = this.randomWalkableTile();
+        if (tile) this.placePlayer(player, tile);
+      }
+    }
+  }
+
+  // ── Player ────────────────────────────────────────────────────
+
+  private randomWalkableTile(): Tile | null {
+    if (this.walkableTiles.length === 0) return null;
+    return this.walkableTiles[Math.floor(Math.random() * this.walkableTiles.length)];
+  }
+
+  /** Stand the Player idle at the centre of `tile`, any step in progress dropped. */
+  private placePlayer(player: Character, tile: Tile): void {
+    player.tileCol = tile.col;
+    player.tileRow = tile.row;
+    player.x = tile.col * TILE_SIZE + TILE_SIZE / 2;
+    player.y = tile.row * TILE_SIZE + TILE_SIZE / 2;
+    player.path = [];
+    player.moveProgress = 0;
+    player.state = CharacterState.IDLE;
+    player.frame = 0;
+    player.frameTimer = 0;
+  }
+
+  /**
+   * Put the Player in the office under `name`, on a random walkable tile,
+   * without a spawn effect. With a Player already there, only its name
+   * changes (a reconnect re-sends it) — it stays where it stands. A layout
+   * with no walkable tile gets no Player.
+   */
+  spawnPlayer(name: string): void {
+    this.playerName = name;
+    if (this.player) return;
+    const tile = this.randomWalkableTile();
+    if (tile) this.player = createPlayer(tile);
+  }
+
+  /** Take the Player out of the office (no despawn effect) and forget the direction its keys held. */
+  removePlayer(): void {
+    this.player = null;
+    this.playerHeldDir = null;
+  }
+
+  /** The direction the Player walks in from its next tile centre on; null stops it there. */
+  setPlayerHeldDirection(dir: Direction | null): void {
+    this.playerHeldDir = dir;
+  }
+
+  /** Switch the camera between following the Player and ignoring it. Selection is untouched. */
+  setCameraMode(mode: CameraMode): void {
+    this.cameraMode = mode;
+  }
+
+  /**
+   * The character the camera centres on, if any: the Player in `player` mode
+   * (whatever agent is followed, and through manual pans), otherwise the
+   * followed agent. An office without a Player behaves as `free`.
+   */
+  cameraFollowTarget(): Character | undefined {
+    if (this.cameraMode === 'player' && this.player) return this.player;
+    return this.cameraFollowId !== null ? this.characters.get(this.cameraFollowId) : undefined;
+  }
+
+  /**
+   * The world-space point the camera drifts to this frame, or null for a
+   * camera left where it is. In `player` mode: the Intro's ask while it is up
+   * (until a manual pan cancels it), else the Player. In `free` mode, or
+   * without a Player: the followed agent, else the Intro's ask.
+   */
+  cameraFocus(): { x: number; y: number } | null {
+    if (this.cameraMode === 'player' && this.player) {
+      return this.greeterCameraTarget ?? this.player;
+    }
+    return this.cameraFollowTarget() ?? this.greeterCameraTarget;
   }
 
   /** Move a character to a random walkable tile */
@@ -1216,6 +1321,12 @@ export class OfficeState {
       this.greeter = null;
     }
 
+    // The Player runs its own update: steered by the held key, never the agents' FSM.
+    if (this.player) {
+      tickBlink(this.player, dt, false);
+      updatePlayer(this.player, dt, this.playerHeldDir, this.tileMap, this.blockedTiles);
+    }
+
     const toDelete: number[] = [];
     for (const ch of this.characters.values()) {
       tickBlink(ch, dt, ch.state === CharacterState.TYPE);
@@ -1296,11 +1407,13 @@ export class OfficeState {
   }
 
   /** Everything the renderer draws: the agents plus, while the first-run ask
-   *  is up, the consent greeter. This is the ONE place the greeter joins the
-   *  agents — every other consumer reads `characters` and gets agents only. */
+   *  is up, the consent greeter, plus the Player. This is the ONE place the
+   *  greeter and the Player join the agents — every other consumer reads
+   *  `characters` and gets agents only. */
   getCharacters(): Character[] {
     const chars = Array.from(this.characters.values());
     if (this.greeter) chars.push(this.greeter);
+    if (this.player) chars.push(this.player);
     return chars;
   }
 

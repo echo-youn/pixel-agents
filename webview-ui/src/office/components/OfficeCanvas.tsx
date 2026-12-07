@@ -151,11 +151,9 @@ export function OfficeCanvas({
         // is speaking the Intro — on the character+bubble center the IntroBubble
         // overlay feeds via greeterCameraTarget. An explicit follow (clicking an
         // agent) outranks the greeter target; a manual pan cancels both.
-        const followCh =
-          officeState.cameraFollowId !== null
-            ? officeState.characters.get(officeState.cameraFollowId)
-            : undefined;
-        const cameraFocus = followCh ?? officeState.greeterCameraTarget;
+        // In the camera's player mode the Player is the target instead, and a
+        // manual pan is drawn back to it (OfficeState.cameraFocus).
+        const cameraFocus = officeState.cameraFocus();
         if (cameraFocus) {
           const layout = officeState.getLayout();
           const mapW = layout.cols * TILE_SIZE * zoom;

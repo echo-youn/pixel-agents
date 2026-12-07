@@ -664,7 +664,7 @@ test.describe('Standalone / mobile shell', () => {
       .poll(() =>
         page.evaluate(() =>
           (window.__pixelAgentsTestHooks?.getCharacters?.() ?? [])
-            .filter((ch) => ch.id > 0 && !ch.isGreeter)
+            .filter((ch) => ch.id > 0 && !ch.isGreeter && !ch.isPlayer)
             .map(({ palette, repeat }) => ({ palette, repeat })),
         ),
       )

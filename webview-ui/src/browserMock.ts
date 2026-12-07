@@ -235,6 +235,8 @@ export function dispatchMockMessages(): void {
   dispatch({ type: 'wallTilesLoaded', sets: wallSets });
   dispatch({ type: 'carpetTilesLoaded', sets: carpetSets });
   dispatch({ type: 'furnitureAssetsLoaded', catalog: furnitureCatalog, sprites: furnitureSprites });
+  // The Player's name: the server's OS user in a real office.
+  dispatch({ type: 'playerLoaded', name: 'player' });
   dispatch({ type: 'layoutLoaded', layout });
   dispatch({
     type: 'settingsLoaded',
