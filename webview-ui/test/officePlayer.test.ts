@@ -370,6 +370,40 @@ test('an office without a player: a click toggles the selection and raises the t
   assert.equal(os.cameraMode, 'player', 'the stored mode is untouched');
 });
 
+test('the player is hit where its sprite is drawn, and nowhere else', () => {
+  const { os, player } = office();
+  assert.equal(os.isPlayerAt(player.x, player.y - 8), true);
+  assert.equal(os.isPlayerAt(player.x + 3 * TILE_SIZE, player.y - 8), false);
+  assert.equal(os.isPlayerAt(player.x, player.y - 3 * TILE_SIZE), false);
+  os.removePlayer();
+  assert.equal(os.isPlayerAt(player.x, player.y - 8), false, 'no player, no hit');
+});
+
+test('free mode: a click on the player gives it the keys and the camera back', () => {
+  const { os, player } = freeOffice();
+  os.selectedAgentId = 1;
+  os.setHeldDirection(Direction.RIGHT);
+  run(os, 0.5);
+  os.setHeldDirection(null);
+  assert.equal(os.steeredAgentId, 1);
+
+  assert.deepEqual(os.clickPlayer(), { cameraModeChanged: true });
+  assert.equal(os.cameraMode, 'player');
+  assert.equal(os.cameraFocus(), player, 'the camera goes to the player');
+  os.setHeldDirection(Direction.DOWN);
+  run(os, 0.5);
+  assert.equal(os.steeredAgentId, null, 'the agent is released');
+  assert.ok(player.tileRow > 1, 'the keys walk the player');
+});
+
+test('player mode: a click on the player changes nothing', () => {
+  const { os } = office();
+  os.selectedAgentId = 1;
+  assert.deepEqual(os.clickPlayer(), { cameraModeChanged: false });
+  assert.equal(os.cameraMode, 'player');
+  assert.equal(os.selectedAgentId, 1);
+});
+
 test('a sub-agent is never steered', () => {
   const { os } = freeOffice();
   const subId = os.addSubagent(1, 'tool-1');

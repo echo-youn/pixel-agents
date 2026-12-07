@@ -419,6 +419,32 @@ export class OfficeState {
     return { raiseTerminal: !this.keysSteerAgents(), cameraModeChanged: false };
   }
 
+  /** Whether the world point is on the Player's sprite (16×24, anchored bottom-centre, the agents' own hit box). False without a Player. */
+  isPlayerAt(worldX: number, worldY: number): boolean {
+    const p = this.player;
+    if (!p) return false;
+    return (
+      worldX >= p.x - CHARACTER_HIT_HALF_WIDTH &&
+      worldX <= p.x + CHARACTER_HIT_HALF_WIDTH &&
+      worldY >= p.y - CHARACTER_HIT_HEIGHT &&
+      worldY <= p.y
+    );
+  }
+
+  /**
+   * A click on the Player: the camera's `player` mode — the keys walk the
+   * Player again and the camera returns to it; a steered agent is released on
+   * the next frame. The agent selection is untouched.
+   *
+   * @returns `cameraModeChanged`: whether this click switched the mode, for
+   *   the caller to remember it. False when it already followed the Player.
+   */
+  clickPlayer(): { cameraModeChanged: boolean } {
+    if (this.cameraMode === 'player') return { cameraModeChanged: false };
+    this.cameraMode = 'player';
+    return { cameraModeChanged: true };
+  }
+
   /**
    * Settle who the keys steer this frame: keep, take or release the steered
    * agent. Sub-agents and characters mid spawn/despawn are never steered.

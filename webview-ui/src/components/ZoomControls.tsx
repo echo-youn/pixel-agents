@@ -164,7 +164,7 @@ export function ZoomControls({ zoom, onZoomChange, sidebar, camera }: ZoomContro
             title={
               camera.mode === 'player'
                 ? 'Camera follows you: WASD / arrows walk your character (click here, or an agent, for a free camera)'
-                : 'Free camera: WASD / arrows walk the selected agent (click to follow you)'
+                : 'Free camera: WASD / arrows walk the selected agent (click here, or your character, to follow you)'
             }
           >
             <PixelIcon name={camera.mode === 'player' ? 'cameraPlayer' : 'cameraFree'} />

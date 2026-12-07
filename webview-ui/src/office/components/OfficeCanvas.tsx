@@ -648,6 +648,15 @@ export function OfficeCanvas({
         return;
       }
 
+      // The Player (an agent standing over it wins the click, above): back to
+      // the camera's player mode — the keys and the camera return to it.
+      if (!tapSelectsFirst && officeState.isPlayerAt(pos.worldX, pos.worldY)) {
+        if (officeState.clickPlayer().cameraModeChanged) {
+          onCameraModeChange?.(officeState.cameraMode);
+        }
+        return;
+      }
+
       // Pet hit: toggle the heart bubble.
       const petId = officeState.getPetAt(pos.worldX, pos.worldY);
       if (petId !== null) {
