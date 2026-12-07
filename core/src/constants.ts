@@ -16,6 +16,15 @@ export const SERVER_JSON_DIR = '.pixel-agents';
 export const SERVER_JSON_NAME = 'server.json';
 export const HOOK_SCRIPTS_DIR = '.pixel-agents/hooks';
 
+// ── Maps ─────────────────────────────────────────────────────
+
+/** The id of the first map: the office saved as ~/.pixel-agents/layout.json. It is never deleted. */
+export const MAIN_MAP_ID = 'main';
+/** How many maps an office may hold, the main one included. */
+export const MAX_MAPS = 8;
+/** The longest name a map may have, in characters. */
+export const MAP_NAME_MAX_LENGTH = 40;
+
 // ── Display ──────────────────────────────────────────────────
 
 export const BASH_COMMAND_DISPLAY_MAX_LENGTH = 30;

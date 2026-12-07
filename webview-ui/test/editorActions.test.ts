@@ -13,7 +13,13 @@ import assert from 'node:assert/strict';
 
 import { beforeAll, describe, test } from 'vitest';
 
-import { rotateFurniture } from '../src/office/editor/editorActions.js';
+import {
+  canPlaceFurniture,
+  eraseTile,
+  expandLayout,
+  paintTile,
+  rotateFurniture,
+} from '../src/office/editor/editorActions.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
 import { buildDynamicCatalog } from '../src/office/layout/furnitureCatalog.js';
 import type { OfficeLayout, PlacedFurniture } from '../src/office/types.js';
@@ -126,5 +132,45 @@ describe('rotateFurniture validates the whole desk group', () => {
       { uid: 'pc', type: 'PC_FRONT_OFF', col: 4, row: 10 },
     ]);
     assert.equal(rotateFurniture(layout, 'desk', 'cw'), layout);
+  });
+});
+
+describe('portals follow layout edits', () => {
+  const withPortal = (col: number, row: number): OfficeLayout => ({
+    ...floorLayout(6, 6, []),
+    portals: [{ id: 'p', col, row, to: { mapId: 'm2', portalId: 'q' } }],
+  });
+
+  test('a grid that grows left or up shifts them, right or down does not', () => {
+    const at = (dir: 'left' | 'up' | 'right' | 'down') => {
+      const p = expandLayout(withPortal(1, 1), dir)!.layout.portals![0];
+      return [p.col, p.row];
+    };
+    assert.deepEqual(at('left'), [2, 1]);
+    assert.deepEqual(at('up'), [1, 2]);
+    assert.deepEqual(at('right'), [1, 1]);
+    assert.deepEqual(at('down'), [1, 1]);
+    assert.deepEqual(expandLayout(withPortal(1, 1), 'left')!.layout.portals![0].to, {
+      mapId: 'm2',
+      portalId: 'q',
+    });
+  });
+
+  test('erasing the tile or walling it over removes the portal', () => {
+    assert.deepEqual(eraseTile(withPortal(1, 1), 1, 1).portals, []);
+    assert.deepEqual(paintTile(withPortal(1, 1), 1, 1, TileType.WALL).portals, []);
+  });
+
+  test('repainting the floor under it keeps the portal', () => {
+    assert.equal(paintTile(withPortal(1, 1), 1, 1, TileType.FLOOR_2).portals!.length, 1);
+    assert.equal(paintTile(withPortal(1, 1), 2, 2, TileType.WALL).portals!.length, 1);
+  });
+
+  test('furniture cannot stand on a portal tile', () => {
+    assert.equal(canPlaceFurniture(withPortal(1, 1), 'COFFEE', 1, 1), false);
+    assert.equal(canPlaceFurniture(withPortal(1, 1), 'COFFEE', 2, 1), true);
+    // A background row may overlap it, like any tile that only draws behind.
+    assert.equal(canPlaceFurniture(withPortal(1, 1), 'WOODEN_CHAIR_FRONT', 1, 1), true);
+    assert.equal(canPlaceFurniture(withPortal(1, 2), 'WOODEN_CHAIR_FRONT', 1, 1), false);
   });
 });
