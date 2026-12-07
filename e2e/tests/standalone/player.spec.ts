@@ -29,6 +29,7 @@ interface PlayerHooksWindow extends Window {
     selectAgent?: (id: number) => void;
     getCameraMode?: () => 'player' | 'free';
     getTiles?: () => { tiles: number[] };
+    getTileCenter?: (col: number, row: number) => { x: number; y: number } | null;
   };
 }
 
@@ -40,6 +41,15 @@ const ARROWS = ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'];
 const STEP_TIMEOUT_MS = 2_000;
 // Long enough for a step to have shown, had the key steered.
 const NO_STEP_WAIT_MS = 800;
+// Long enough for a mode change to have shown, had the gesture made one.
+const NO_MODE_CHANGE_WAIT_MS = 800;
+// Above the tile centre by this much, a point is on the Player's sprite at any zoom.
+const PLAYER_SPRITE_OFFSET_PX = 6;
+// Under the tap slop (10 px): still a click. Well past it: a drag.
+const CLICK_WOBBLE_PX = 5;
+const DRAG_PX = 80;
+// One wheel notch: past the zoom threshold (50), so one whole zoom step.
+const WHEEL_NOTCH = 100;
 
 /** The Player's tile, or null while the office draws no Player. */
 function playerTile(page: Page): Promise<Tile | null> {
@@ -59,6 +69,37 @@ function cameraMode(page: Page): Promise<string | undefined> {
   return page.evaluate(() =>
     (window as PlayerHooksWindow).__pixelAgentsTestHooks?.getCameraMode?.(),
   );
+}
+
+type Point = { x: number; y: number };
+
+/** The middle of the office canvas, in the page coordinates `page.mouse` takes. */
+async function canvasCentre(page: Page): Promise<Point> {
+  const box = await page.getByTestId('office-canvas').boundingBox();
+  if (!box) throw new Error('office canvas is not rendered');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** A point on the Player's sprite (just above its tile's centre), in page coordinates. */
+async function playerPoint(page: Page): Promise<Point> {
+  const box = await page.getByTestId('office-canvas').boundingBox();
+  const tile = await playerTile(page);
+  if (!box || !tile) throw new Error('no canvas or no player');
+  const centre = await page.evaluate(
+    ([col, row]) =>
+      (window as PlayerHooksWindow).__pixelAgentsTestHooks?.getTileCenter?.(col, row) ?? null,
+    [tile.col, tile.row] as const,
+  );
+  if (!centre) throw new Error('the player tile has no projection yet');
+  return { x: box.x + centre.x, y: box.y + centre.y - PLAYER_SPRITE_OFFSET_PX };
+}
+
+/** The zoom level the office shows ("3x" → 3). */
+async function zoomLevel(page: Page): Promise<number> {
+  const text = (await page.getByTestId('zoom-level').textContent()) ?? '';
+  const match = /(\d+)x/.exec(text);
+  if (!match) throw new Error(`no zoom level in "${text}"`);
+  return Number(match[1]);
 }
 
 /** Hold `code` until the Player leaves its tile (or the timeout), then release. Whether it moved. */
@@ -121,6 +162,59 @@ test.describe('Standalone / player', () => {
     await waitForPlayer(page);
     await expect.poll(() => cameraMode(page)).toBe('free');
     await expect(page.getByTestId('camera-mode-button')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a drag on the office frees the camera, and letting go over the player keeps it free @area:standalone', async ({
+    page,
+    standalone,
+  }) => {
+    void standalone;
+    await waitForPlayer(page);
+    await expect.poll(() => cameraMode(page)).toBe('player');
+
+    // Below the Player (the camera centres on it), on empty office.
+    const centre = await canvasCentre(page);
+    const start = { x: centre.x, y: centre.y + DRAG_PX };
+
+    // A press that barely moves is a click: the camera stays on the Player.
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + CLICK_WOBBLE_PX, start.y);
+    await page.mouse.up();
+    await page.waitForTimeout(NO_MODE_CHANGE_WAIT_MS);
+    expect(await cameraMode(page)).toBe('player');
+
+    // A real drag frees the camera while the button is still down.
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x - DRAG_PX, start.y - DRAG_PX / 2, { steps: 8 });
+    await expect.poll(() => cameraMode(page)).toBe('free');
+    await expect(page.getByTestId('camera-mode-button')).toHaveAttribute('aria-pressed', 'false');
+
+    // Released over the Player, the drag is not a click on it.
+    const over = await playerPoint(page);
+    await page.mouse.move(over.x, over.y, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(NO_MODE_CHANGE_WAIT_MS);
+    expect(await cameraMode(page)).toBe('free');
+
+    // A plain click on the Player still hands the camera back.
+    const player = await playerPoint(page);
+    await page.mouse.click(player.x, player.y);
+    await expect.poll(() => cameraMode(page)).toBe('player');
+  });
+
+  test('the wheel zooms the office @area:standalone', async ({ page, standalone }) => {
+    void standalone;
+    await waitForPlayer(page);
+    const centre = await canvasCentre(page);
+    await page.mouse.move(centre.x, centre.y);
+    const before = await zoomLevel(page);
+
+    await page.mouse.wheel(0, -WHEEL_NOTCH);
+    await expect.poll(() => zoomLevel(page)).toBe(before + 1);
+    await page.mouse.wheel(0, WHEEL_NOTCH);
+    await expect.poll(() => zoomLevel(page)).toBe(before);
   });
 
   test('an open modal takes the keys: the player stands still until it closes @area:standalone', async ({
