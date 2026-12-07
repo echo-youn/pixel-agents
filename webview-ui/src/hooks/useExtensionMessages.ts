@@ -406,6 +406,8 @@ export function useExtensionMessages(
           return;
         }
         applyMapsLoaded(os, msg.maps, msg.mainName);
+        // The editor's saved checkpoint is the shown map's: this message may have replaced it.
+        if (os.shownMapId !== MAIN_MAP_ID) onLayoutLoaded?.(os.getLayout());
         return;
       }
 

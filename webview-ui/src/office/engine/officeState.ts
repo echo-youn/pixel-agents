@@ -228,6 +228,9 @@ export class OfficeState {
    *  change the shown map: the editor edits the map on screen. A deleted map
    *  still gives way to the main one. */
   mapLocked = false;
+  /** Whether stepping onto a portal travels. Off while the layout editor is
+   *  open: there the map on screen is the one being edited. */
+  portalsEnabled = true;
   /** Set by every change of the shown map: the camera jumps to its focus
    *  instead of drifting there. The canvas clears it once it has. */
   cameraSnapPending = false;
@@ -497,12 +500,13 @@ export class OfficeState {
    * Carry a character that just stepped onto a portal of the shown map to the
    * portal it is linked with: it stands there, facing the way it walked, on
    * that portal's map. Nothing happens on a tile without a portal, through a
-   * link that is not live (portals.ts linkedPortal), or to a destination tile
-   * that is not walkable.
+   * link that is not live (portals.ts linkedPortal), to a destination tile
+   * that is not walkable, or while portals are off (portalsEnabled).
    *
    * @returns The map it arrived on, or null when it did not travel.
    */
   private throughPortal(ch: Character): string | null {
+    if (!this.portalsEnabled) return null;
     const portal = portalAt(this.layout, ch.tileCol, ch.tileRow);
     if (!portal?.to) return null;
     const dest = linkedPortal(this.getLayouts(), { mapId: ch.mapId, portalId: portal.id });

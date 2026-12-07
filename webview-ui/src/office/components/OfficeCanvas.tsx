@@ -226,7 +226,10 @@ export function OfficeCanvas({
           showAreas,
           activeAreaLabel,
           officeState.pets,
-          officeState.shownPortals(),
+          officeState.shownPortals().map((portal) => ({
+            ...portal,
+            selected: isEditMode && portal.id === editorState.selectedPortalId,
+          })),
         );
         offsetRef.current = { x: offsetX, y: offsetY };
 

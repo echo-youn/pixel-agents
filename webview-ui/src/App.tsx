@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import { MAIN_MAP_ID } from '../../core/src/constants.js';
+import { MAIN_MAP_ID, MAX_MAPS } from '../../core/src/constants.js';
 import { toMajorMinor } from './changelogData.js';
 import { CharactersView } from './characters/ui/CharactersView.js';
 import { AgentCardBar } from './components/AgentCardBar.js';
@@ -49,6 +49,9 @@ import { PlayerNameTag } from './office/components/PlayerNameTag.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
 import { EditorState } from './office/editor/editorState.js';
 import { EditorToolbar } from './office/editor/EditorToolbar.js';
+import { MapBar } from './office/editor/MapBar.js';
+import { linkTargets } from './office/editor/mapSave.js';
+import { PortalPanel } from './office/editor/PortalPanel.js';
 import { OfficeState } from './office/engine/officeState.js';
 import { exportLayoutToFile } from './office/layout/exportLayout.js';
 import { isRotatable } from './office/layout/furnitureCatalog.js';
@@ -641,7 +644,9 @@ function App() {
               onZoomChange={editor.handleZoomChange}
               sidebar={hasSidebar ? { open: sidebar.open, onToggle: sidebar.toggle } : undefined}
               camera={hasPlayer ? { mode: cameraMode, onToggle: toggleCameraMode } : undefined}
-              maps={mapPicker}
+              // Not while the layout editor is open: it edits the map on screen
+              // (its own map row switches maps).
+              maps={editor.isEditMode ? undefined : mapPicker}
             />
           )}
 
@@ -679,6 +684,10 @@ function App() {
               const selColor = selUid
                 ? (officeState.getLayout().furniture.find((f) => f.uid === selUid)?.color ?? null)
                 : null;
+              const selPortal =
+                officeState
+                  .getLayout()
+                  .portals?.find((p) => p.id === editorState.selectedPortalId) ?? null;
               return (
                 <EditorToolbar
                   className={popClass(editorPanel.closing)}
@@ -721,6 +730,34 @@ function App() {
                   onRenameArea={editor.handleRenameArea}
                   onAreaColorChange={editor.handleAreaColorChange}
                   onAreaMappingChange={handleAreaMappingChange}
+                  mapBar={
+                    <MapBar
+                      maps={officeMaps.list}
+                      shownId={officeMaps.shownId}
+                      canAdd={officeMaps.list.length < MAX_MAPS}
+                      onSelect={editor.handleSelectMap}
+                      onAdd={editor.handleAddMap}
+                      onRename={editor.handleRenameMap}
+                      onRemove={editor.handleRemoveMap}
+                    />
+                  }
+                  portalPanel={
+                    <PortalPanel
+                      selected={selPortal ? { col: selPortal.col, row: selPortal.row } : null}
+                      targets={
+                        selPortal
+                          ? linkTargets(
+                              officeState.getLayouts(),
+                              new Map(officeMaps.list.map((m) => [m.id, m.name])),
+                              { mapId: officeMaps.shownId, portalId: selPortal.id },
+                            )
+                          : []
+                      }
+                      linkedTo={selPortal?.to ?? null}
+                      onLink={editor.handleLinkPortal}
+                      onDelete={editor.handleDeletePortal}
+                    />
+                  }
                 />
               );
             })()}

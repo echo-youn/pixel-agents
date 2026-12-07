@@ -4,6 +4,14 @@ import { KEY_CARPET_PICK } from '../constants.js';
 import type { EditorState } from '../office/editor/editorState.js';
 import { EditTool } from '../office/types.js';
 
+/** Whether a key event's target takes typed text or picks from a list itself. */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return target instanceof HTMLInputElement && target.type === 'text';
+}
+
 export function useEditorKeyboard(
   isEditMode: boolean,
   editorState: EditorState,
@@ -53,6 +61,12 @@ export function useEditorKeyboard(
           editorState.activeTool = EditTool.SELECT;
           editorState.areaDragErasing = null;
           editorState.clearGhost();
+        } else if (
+          editorState.activeTool === EditTool.PORTAL &&
+          editorState.selectedPortalId !== null
+        ) {
+          // First Esc inside Portals: drop the selected portal (keep the tool)
+          editorState.selectedPortalId = null;
         } else if (editorState.activeTool !== EditTool.SELECT) {
           editorState.activeTool = EditTool.SELECT;
           editorState.clearGhost();
@@ -64,8 +78,12 @@ export function useEditorKeyboard(
         }
         editorState.clearDrag();
         onEditorTick();
+      } else if (isTyping(e.target)) {
+        // A text field or a select has the keys (a map's name, a portal's
+        // link): Backspace there must not delete what is selected.
+        return;
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (editorState.selectedFurnitureUid) {
+        if (editorState.selectedFurnitureUid || editorState.selectedPortalId) {
           onDeleteSelected();
         }
       } else if (e.key === 'r' || e.key === 'R') {

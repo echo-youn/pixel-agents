@@ -410,3 +410,16 @@ test('while the map is locked nothing but a deleted map changes what is shown', 
   os.setExtraMaps([]);
   assert.equal(os.shownMapId, 'main');
 });
+
+test('while portals are off (the layout editor is open) nobody travels', () => {
+  const { os, player } = office();
+  os.portalsEnabled = false;
+  put(player, 4, 5);
+  os.setHeldDirection(Direction.RIGHT);
+  os.update(1 / 30);
+  os.setHeldDirection(null);
+  run(os, 1);
+  assert.deepEqual(at(player), [5, 5]);
+  assert.equal(player.mapId, 'main');
+  assert.equal(os.shownMapId, 'main');
+});
