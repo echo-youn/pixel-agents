@@ -249,6 +249,14 @@ export interface Character extends Blinker {
    *  per-consumer guard reads this flag. It exists for the render/e2e snapshot
    *  (testHooks.getCharacters) to tell the greeter from agents. */
   isGreeter?: boolean;
+  /** The Player: the character the user steers with the keyboard. A MARKER
+   *  like isGreeter: the Player lives in OfficeState.player, outside the agent
+   *  map, and this flag only tells it from agents in the render/e2e snapshot. */
+  isPlayer?: boolean;
+  /** The Player only: true while the direction keys and the camera are on it
+   *  (the camera's player mode). The renderer then draws it with the white
+   *  outline of a selected character. Set by OfficeState.update every frame. */
+  keysFocus?: boolean;
 
   // -- Agent Teams --
   /** Team name this agent belongs to */

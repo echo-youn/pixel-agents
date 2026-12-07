@@ -76,7 +76,7 @@ test.describe('Standalone / conversation sidebar', () => {
 
     const before = await page.evaluate(() => {
       const hooks = window.__pixelAgentsTestHooks!;
-      const ch = hooks.getCharacters!().find((c) => !c.isGreeter)!;
+      const ch = hooks.getCharacters!().find((c) => !c.isGreeter && !c.isPlayer)!;
       const seat = hooks.getAgentSeats!().find((s) => s.id === ch.id)!;
       return { id: ch.id, palette: ch.palette, repeat: ch.repeat, seatId: seat.seatId };
     });
@@ -140,7 +140,7 @@ test.describe('Standalone / conversation sidebar', () => {
       .poll(() =>
         page.evaluate(() => {
           const hooks = window.__pixelAgentsTestHooks!;
-          const ch = hooks.getCharacters!().find((c) => !c.isGreeter);
+          const ch = hooks.getCharacters!().find((c) => !c.isGreeter && !c.isPlayer);
           const seat = ch && hooks.getAgentSeats!().find((s) => s.id === ch.id);
           return ch ? { palette: ch.palette, repeat: ch.repeat, seatId: seat?.seatId } : null;
         }),

@@ -302,7 +302,14 @@ export function updateCharacter(
 }
 
 /** Move along `ch.path` for one frame; on reaching a tile, make it the character's tile. */
-function stepAlongPath(ch: Character, dt: number): void {
+/**
+ * Move a character toward the first tile of its path for one frame.
+ *
+ * Faces it toward that tile, advances it at WALK_SPEED_PX_PER_SEC and, on
+ * arrival, snaps it to the tile's centre and drops the tile from the path.
+ * The path must not be empty.
+ */
+export function stepAlongPath(ch: Character, dt: number): void {
   const nextTile = ch.path[0];
   ch.dir = directionBetween(ch.tileCol, ch.tileRow, nextTile.col, nextTile.row);
 

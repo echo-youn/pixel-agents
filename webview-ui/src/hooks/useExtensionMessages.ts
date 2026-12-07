@@ -103,6 +103,9 @@ interface ExtensionMessageState {
   subagentCharacters: SubagentCharacter[];
   layoutReady: boolean;
   layoutWasReset: boolean;
+  /** The Player's name (playerLoaded); null until the server sends one, which
+   *  it never does to a read-only office. */
+  playerName: string | null;
   loadedAssets?: { catalog: FurnitureAsset[]; sprites: Record<string, string[][]> };
   directories: Directory[];
   /** Last refused saveDirectory/removeDirectory. The Directory modal shows it
@@ -199,6 +202,7 @@ export function useExtensionMessages(
   const [subagentCharacters, setSubagentCharacters] = useState<SubagentCharacter[]>([]);
   const [layoutReady, setLayoutReady] = useState(false);
   const [layoutWasReset, setLayoutWasReset] = useState(false);
+  const [playerName, setPlayerName] = useState<string | null>(null);
   const [loadedAssets, setLoadedAssets] = useState<
     { catalog: FurnitureAsset[]; sprites: Record<string, string[][]> } | undefined
   >();
@@ -365,6 +369,11 @@ export function useExtensionMessages(
 
       if (msg.type === 'officeAccess') {
         setOfficeReadOnly(msg.readOnly === true);
+        return;
+      }
+
+      if (msg.type === 'playerLoaded') {
+        if (typeof msg.name === 'string') setPlayerName(msg.name);
         return;
       }
 
@@ -953,6 +962,7 @@ export function useExtensionMessages(
     subagentCharacters,
     layoutReady,
     layoutWasReset,
+    playerName,
     loadedAssets,
     directories,
     directoryRejection,

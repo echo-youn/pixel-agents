@@ -36,6 +36,7 @@ export type ServerMessage =
   | WallTilesLoaded
   | CarpetTilesLoaded
   | OfficeAccess
+  | PlayerLoaded
   | SettingsLoaded
   | BypassPermissionsUpdated
   | HooksStatus
@@ -368,6 +369,11 @@ export interface CarpetTilesLoaded {
 export interface OfficeAccess {
   type: 'officeAccess';
   readOnly: boolean;
+}
+
+export interface PlayerLoaded {
+  type: 'playerLoaded';
+  name: string;
 }
 
 export interface SettingsLoaded {

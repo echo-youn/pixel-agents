@@ -301,6 +301,28 @@ export const ICONS = {
     '...####...',
     '....##....',
   ],
+  // The camera follows the Player: a viewfinder's corners around a dot.
+  cameraPlayer: [
+    '##....##',
+    '#......#',
+    '...##...',
+    '..####..',
+    '..####..',
+    '...##...',
+    '#......#',
+    '##....##',
+  ],
+  // The camera is free: four arrows, panned any way.
+  cameraFree: [
+    '...##...',
+    '..####..',
+    '.#.##.#.',
+    '########',
+    '########',
+    '.#.##.#.',
+    '..####..',
+    '...##...',
+  ],
   // Inset a pixel all round: lighter in the big square zoom buttons.
   zoomIn: [
     '........',

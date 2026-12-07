@@ -243,6 +243,16 @@ export const TOOL_OVERLAY_GAP_PX = -2;
 /** Reserved character id for the Intro's greeter. Far outside both real agent
  *  ids (positive) and sub-agent ids (small negatives from -1 down). */
 export const GREETER_ID = -1_000_000_000;
+
+// ── Player ──────────────────────────────────────────────────
+/** Reserved character id for the Player (the character the user steers).
+ *  Like GREETER_ID, far outside agent ids (positive) and sub-agent ids
+ *  (small negatives). */
+export const PLAYER_ID = -1_000_000_001;
+/** localStorage key of the camera mode ("player" | "free", office/cameraMode.ts). */
+export const CAMERA_MODE_STORAGE_KEY = 'pixel-agents.cameraMode';
+/** World px above the Player's anchor (the centre of its tile) where its name tag's bottom sits: just over the head. */
+export const PLAYER_NAME_TAG_OFFSET_PX = 26;
 /** The character the greeter wears, by its permanent profile id: the default
  *  cast's Suit (the first in the cast if no character has that id). An id, not
  *  a name, so renaming the character doesn't change who greets. */

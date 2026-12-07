@@ -11,6 +11,7 @@ import {
 } from '../../constants.js';
 import { unlockAudio } from '../../notificationSound.js';
 import { transport } from '../../transport/index.js';
+import type { CameraMode } from '../cameraMode.js';
 import { furnitureAt } from '../editor/editorActions.js';
 import { buildEditorRenderState } from '../editor/editorRenderState.js';
 import type { EditorState, SelectionButton } from '../editor/editorState.js';
@@ -37,6 +38,9 @@ function dragMoveCursor(editorState: EditorState): string {
 interface OfficeCanvasProps {
   officeState: OfficeState;
   onClick: (agentId: number) => void;
+  /** The office changed its camera mode by itself (a click on an agent took it
+   *  over, freeing the camera): the owner of the mode's state follows. */
+  onCameraModeChange?: (mode: CameraMode) => void;
   isEditMode: boolean;
   editorState: EditorState;
   onEditorTileAction: (col: number, row: number) => void;
@@ -65,6 +69,7 @@ interface OfficeCanvasProps {
 export function OfficeCanvas({
   officeState,
   onClick,
+  onCameraModeChange,
   isEditMode,
   editorState,
   onEditorTileAction,
@@ -151,11 +156,9 @@ export function OfficeCanvas({
         // is speaking the Intro — on the character+bubble center the IntroBubble
         // overlay feeds via greeterCameraTarget. An explicit follow (clicking an
         // agent) outranks the greeter target; a manual pan cancels both.
-        const followCh =
-          officeState.cameraFollowId !== null
-            ? officeState.characters.get(officeState.cameraFollowId)
-            : undefined;
-        const cameraFocus = followCh ?? officeState.greeterCameraTarget;
+        // In the camera's player mode the Player is the target instead, and a
+        // manual pan is drawn back to it (OfficeState.cameraFocus).
+        const cameraFocus = officeState.cameraFocus();
         if (cameraFocus) {
           const layout = officeState.getLayout();
           const mapW = layout.cols * TILE_SIZE * zoom;
@@ -635,15 +638,22 @@ export function OfficeCanvas({
           }
           return;
         }
-        // Toggle selection: click same agent deselects, different agent selects
-        if (officeState.selectedAgentId === hitId) {
-          officeState.selectedAgentId = null;
-          officeState.cameraFollowId = null;
-        } else {
-          officeState.selectedAgentId = hitId;
-          officeState.cameraFollowId = hitId;
+        // Select (a repeat click deselects) and focus the terminal — except
+        // where the keys steer agents: there a click takes the agent over
+        // (freeing the camera from the Player if it followed it) and leaves
+        // the keyboard in the office. Its card still opens the terminal.
+        const click = officeState.clickAgent(hitId);
+        if (click.cameraModeChanged) onCameraModeChange?.(officeState.cameraMode);
+        if (click.raiseTerminal) onClick(hitId);
+        return;
+      }
+
+      // The Player (an agent standing over it wins the click, above): back to
+      // the camera's player mode — the keys and the camera return to it.
+      if (!tapSelectsFirst && officeState.isPlayerAt(pos.worldX, pos.worldY)) {
+        if (officeState.clickPlayer().cameraModeChanged) {
+          onCameraModeChange?.(officeState.cameraMode);
         }
-        onClick(hitId); // still focus terminal
         return;
       }
 
@@ -696,7 +706,7 @@ export function OfficeCanvas({
         officeState.cameraFollowId = null;
       }
     },
-    [officeState, onClick, screenToWorld, screenToTile, tapSelectsFirst],
+    [officeState, onClick, onCameraModeChange, screenToWorld, screenToTile, tapSelectsFirst],
   );
 
   const handleClick = useCallback(

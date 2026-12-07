@@ -38,6 +38,7 @@ import { collectDirectorySuggestions } from './directorySuggestions.js';
 import { hostDirectory } from './hostDirectory.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
 import { getPaletteCount } from './paletteAssigner.js';
+import { playerName } from './playerName.js';
 import type { ConsentEffects } from './providers/hook/consentExecutor.js';
 import { applyConsentChoice } from './providers/hook/consentExecutor.js';
 import { hooksConsentRequest } from './providers/hook/consentGate.js';
@@ -586,6 +587,10 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
   // a change (all refused by refuseReadOnly), so it must know before it draws
   // them.
   send({ type: 'officeAccess', readOnly: ctx.privileged !== true });
+
+  // The Player's name is the host's OS user: privileged offices only (a
+  // read-only one can be reached from the LAN, and draws no Player).
+  if (ctx.privileged === true) send({ type: 'playerLoaded', name: playerName() });
 
   // 1. Provider capabilities (must arrive before any agent messages)
   send({

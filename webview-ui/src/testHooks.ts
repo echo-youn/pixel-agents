@@ -15,12 +15,19 @@ declare global {
         waitingAwaitingInput?: boolean;
         isHeadless?: boolean;
         isGreeter?: boolean;
+        /** The Player (the character the user steers), not an agent. */
+        isPlayer?: boolean;
+        /** The tile it stands on (the one it left, while mid-step). */
+        tileCol: number;
+        tileRow: number;
         /** The character profile it wears, and which copy of it (0 = the first). */
         palette: number;
         repeat: number;
       }>;
       /** The character the camera follows (null = free camera). */
       getCameraFollowId?: () => number | null;
+      /** The camera's mode: following the Player, or free. */
+      getCameraMode?: () => 'player' | 'free';
       /** Effective "Display headless as ghosts" setting the renderer is using. */
       getGhostHeadlessAgents?: () => boolean;
       // ── Carpet + Areas observability (added for carpet/areas e2e) ──
@@ -155,6 +162,9 @@ export function installTestHooks(officeStateRef: { current: OfficeState | null }
       waitingAwaitingInput: ch.waitingAwaitingInput,
       isHeadless: ch.isHeadless,
       isGreeter: ch.isGreeter,
+      isPlayer: ch.isPlayer,
+      tileCol: ch.tileCol,
+      tileRow: ch.tileRow,
       palette: ch.palette,
       repeat: ch.repeat,
     }));
@@ -165,6 +175,8 @@ export function installTestHooks(officeStateRef: { current: OfficeState | null }
   hooks.getGhostHeadlessAgents = () => isGhostHeadlessAgentsEnabled();
 
   hooks.getCameraFollowId = () => officeStateRef.current?.cameraFollowId ?? null;
+
+  hooks.getCameraMode = () => officeStateRef.current?.cameraMode ?? 'free';
 
   hooks.selectAgent = (id) => {
     const os = officeStateRef.current;

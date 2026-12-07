@@ -115,6 +115,7 @@ components:
         - $ref: '#/components/schemas/CarpetTilesLoaded'
         # Settings & config
         - $ref: '#/components/schemas/OfficeAccess'
+        - $ref: '#/components/schemas/PlayerLoaded'
         - $ref: '#/components/schemas/SettingsLoaded'
         - $ref: '#/components/schemas/BypassPermissionsUpdated'
         - $ref: '#/components/schemas/HooksStatus'
@@ -1182,6 +1183,22 @@ components:
     # would otherwise pass through this discriminated union and the store's
     # broadcast fan-out (which would also leak one agent's output to every
     # connected client). See docs/design/standalone-terminal.md.
+
+    PlayerLoaded:
+      description: >-
+        The name of the Player — the character this office's user steers with
+        the keyboard. It is the OS user name of whoever runs the server
+        ("player" when that can't be read), so it goes to privileged
+        connections only, on webviewReady, right after officeAccess; a
+        read-only office never receives it and draws no Player.
+      type: object
+      additionalProperties: false
+      required: [type, name]
+      properties:
+        type:
+          const: playerLoaded
+        name:
+          type: string
 
     OfficeAccess:
       description: >-

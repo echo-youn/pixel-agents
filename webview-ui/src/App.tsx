@@ -32,6 +32,7 @@ import { useIntroTour } from './hooks/useIntroTour.js';
 import { useIsMobile } from './hooks/useIsMobile.js';
 import { useKeyboardViewport } from './hooks/useKeyboardViewport.js';
 import { useLaunchActions } from './hooks/useLaunchActions.js';
+import { usePlayerKeys } from './hooks/usePlayerKeys.js';
 import { popClass, usePresence } from './hooks/usePresence.js';
 import { useTerminalDrawer } from './hooks/useTerminalDrawer.js';
 import { MobileMenu, MobileMenuButton } from './mobile/MobileMenu.js';
@@ -39,7 +40,9 @@ import { MobileShell } from './mobile/MobileShell.js';
 import { useMobileMenu } from './mobile/useMobileMenu.js';
 import { useMobileShell } from './mobile/useMobileShell.js';
 import { MusicPlayer } from './music/MusicPlayer.js';
+import { type CameraMode, loadCameraMode, saveCameraMode } from './office/cameraMode.js';
 import { OfficeCanvas } from './office/components/OfficeCanvas.js';
+import { PlayerNameTag } from './office/components/PlayerNameTag.js';
 import { ToolOverlay } from './office/components/ToolOverlay.js';
 import { EditorState } from './office/editor/editorState.js';
 import { EditorToolbar } from './office/editor/EditorToolbar.js';
@@ -130,6 +133,7 @@ function App() {
     showHostDirectories,
     setShowHostDirectories,
     officeReadOnly,
+    playerName,
     terminalAvailable,
     terminalUnavailableReason,
     terminalAgentIds,
@@ -436,6 +440,45 @@ function App() {
 
   const officeState = getOfficeState();
 
+  // The Player (the character the user steers): drawn once the server named
+  // it and the layout is in. A read-only office is never sent a name; the
+  // phone shell has no keys to steer with, so it draws none either.
+  const hasPlayer = layoutReady && playerName !== null && !isMobile && !officeReadOnly;
+  useEffect(() => {
+    if (hasPlayer && playerName !== null) officeState.spawnPlayer(playerName);
+    else officeState.removePlayer();
+  }, [officeState, hasPlayer, playerName]);
+
+  // The camera's mode (following the Player, or free), remembered per browser.
+  const [cameraMode, setCameraMode] = useState<CameraMode>(loadCameraMode);
+  useEffect(() => officeState.setCameraMode(cameraMode), [officeState, cameraMode]);
+  // Also what a click on an agent reports after freeing the camera to take it over.
+  const changeCameraMode = useCallback((mode: CameraMode) => {
+    setCameraMode(mode);
+    saveCameraMode(mode);
+  }, []);
+  const toggleCameraMode = useCallback(
+    () => changeCameraMode(cameraMode === 'player' ? 'free' : 'player'),
+    [cameraMode, changeCameraMode],
+  );
+
+  // WASD / arrows steer the Player (or, with a free camera, the selected
+  // agent), except under anything that takes the keys for itself: the layout
+  // editor's shortcuts, a modal, the Intro.
+  usePlayerKeys(
+    officeState,
+    hasPlayer &&
+      !editor.isEditMode &&
+      !intro &&
+      !isCharactersOpen &&
+      !isSettingsOpen &&
+      !isChangelogOpen &&
+      !isHooksInfoOpen &&
+      !showMigrationNotice &&
+      !directoryEditor.modal.open &&
+      conversationSearch === null,
+  );
+
   // Merged set of Directories the Areas dropdown can map: host-contributed ones plus
   // every distinct Directory an agent has run in this session (deduped by name; name
   // is the areaMappings key / seat-bias identity, path is only the React list key).
@@ -544,6 +587,7 @@ function App() {
       <OfficeCanvas
         officeState={officeState}
         onClick={handleClick}
+        onCameraModeChange={changeCameraMode}
         isEditMode={editor.isEditMode}
         editorState={editorState}
         onEditorTileAction={editor.handleEditorTileAction}
@@ -572,6 +616,7 @@ function App() {
               zoom={editor.zoom}
               onZoomChange={editor.handleZoomChange}
               sidebar={hasSidebar ? { open: sidebar.open, onToggle: sidebar.toggle } : undefined}
+              camera={hasPlayer ? { mode: cameraMode, onToggle: toggleCameraMode } : undefined}
             />
           )}
 
@@ -671,6 +716,12 @@ function App() {
               panRef={editor.panRef}
               onCloseAgent={handleCloseAgent}
               alwaysShowOverlay={alwaysShowOverlay}
+            />
+            <PlayerNameTag
+              officeState={officeState}
+              containerRef={containerRef}
+              zoom={editor.zoom}
+              panRef={editor.panRef}
             />
           </div>
         </>

@@ -116,6 +116,14 @@ _Avoid_: onboarding, tutorial, wizard, consent modal
 The character that speaks the Intro. Not an agent and not a Pet: it has no session, takes no seat, never wanders, and exists exactly as long as the Intro is open.
 _Avoid_: mascot, tutorial character
 
+**Player**:
+The character the user steers with the keyboard (WASD or the arrow keys), named after the OS user running the server. Not an agent: it has no session, no seat and no card, and exists only in the office that draws it — a read-only office and the phone have none.
+_Avoid_: avatar, user character
+
+**Camera mode**:
+What the office camera does about the Player, and whom the direction keys steer: _following_ the Player wherever the keys walk it, or _free_ — the camera panned by hand or following a clicked agent, the keys walking the selected agent's character instead (the Player stands still). Chosen with a button by the zoom buttons — a click on an agent's character also switches to free, taking that agent over, and a click on the Player switches back to following — and remembered per browser.
+_Avoid_: user mode, god mode, third person
+
 ## Agent Status
 
 **Active**:

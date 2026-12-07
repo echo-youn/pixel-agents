@@ -14,6 +14,7 @@ import {
   PET_HIT_HEIGHT,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
+import type { CameraMode } from '../cameraMode.js';
 import { contextUsedShare } from '../contextGauge.js';
 import { getAnimationFrames, getCatalogEntry, getOnStateType } from '../layout/furnitureCatalog.js';
 import {
@@ -42,6 +43,7 @@ import { tickBlink } from './blink.js';
 import { createCharacter, restInChair, updateCharacter, updateHelper } from './characters.js';
 import { advanceMatrixEffect, startMatrixEffect } from './matrixEffectState.js';
 import { createPet, updatePet } from './petEntity.js';
+import { createPlayer, updatePlayer } from './playerCharacter.js';
 import { anchorTile, closestFreeSeat } from './seatPlacement.js';
 
 /** Whether a character sits in a chair: helpers stand by their lead, and a
@@ -148,6 +150,30 @@ export class OfficeState {
   /** Latched by a manual pan during the ask: the user took the camera, so the
    *  overlay's per-frame updates stop re-centering. Reset on spawn/despawn. */
   private greeterCameraCancelled = false;
+
+  /**
+   * The Player: the character the user steers with the keyboard. Like the
+   * greeter it is deliberately NOT in `characters` — it has no session, seat
+   * or card — and joins the agents only in `getCharacters()`, to be drawn.
+   * Null where the office draws none (read-only, the phone shell, before the
+   * server named it).
+   */
+  player: Character | null = null;
+  /** The Player's name (playerLoaded: the host's OS user), shown over its head. */
+  playerName: string | null = null;
+  /** The direction the keys ask for this frame, or null. It steers the Player
+   *  in the camera's `player` mode and the selected agent in `free` mode. */
+  private heldDir: Direction | null = null;
+  /**
+   * The agent the keys have taken over (free mode), or null. Set by the first
+   * direction key held while it is selected; from then on it runs the Player's
+   * update instead of its own FSM — no wandering, no walk back to its seat —
+   * until it is deselected, the camera leaves `free` mode, or it is gone.
+   * Local to this office: nothing is saved or sent.
+   */
+  steeredAgentId: number | null = null;
+  /** Whether the camera follows the Player (`player`) or ignores it (`free`). */
+  cameraMode: CameraMode = 'player';
 
   setAreaMappings(mappings: Record<string, string[]>): void {
     this.areaMappings = mappings;
@@ -282,6 +308,191 @@ export class OfficeState {
 
     // Reconcile pets against the layout roster (handles editor add/remove)
     this.rebuildPetsFromLayout(layout);
+
+    // The Player moves with a grid that grew left/up, and off a tile the new
+    // layout made unwalkable. With no walkable tile left it stays where it is.
+    const player = this.player;
+    if (player) {
+      if (shift && (shift.col !== 0 || shift.row !== 0)) {
+        this.placePlayer(player, {
+          col: player.tileCol + shift.col,
+          row: player.tileRow + shift.row,
+        });
+      }
+      if (!isWalkable(player.tileCol, player.tileRow, this.tileMap, this.blockedTiles)) {
+        const tile = this.randomWalkableTile();
+        if (tile) this.placePlayer(player, tile);
+      }
+    }
+  }
+
+  // ── Player ────────────────────────────────────────────────────
+
+  private randomWalkableTile(): Tile | null {
+    if (this.walkableTiles.length === 0) return null;
+    return this.walkableTiles[Math.floor(Math.random() * this.walkableTiles.length)];
+  }
+
+  /** Stand the Player idle at the centre of `tile`, any step in progress dropped. */
+  private placePlayer(player: Character, tile: Tile): void {
+    player.tileCol = tile.col;
+    player.tileRow = tile.row;
+    player.x = tile.col * TILE_SIZE + TILE_SIZE / 2;
+    player.y = tile.row * TILE_SIZE + TILE_SIZE / 2;
+    player.path = [];
+    player.moveProgress = 0;
+    player.state = CharacterState.IDLE;
+    player.frame = 0;
+    player.frameTimer = 0;
+  }
+
+  /**
+   * Put the Player in the office under `name`, on a random walkable tile,
+   * without a spawn effect. With a Player already there, only its name
+   * changes (a reconnect re-sends it) — it stays where it stands. A layout
+   * with no walkable tile gets no Player.
+   */
+  spawnPlayer(name: string): void {
+    this.playerName = name;
+    if (this.player) return;
+    const tile = this.randomWalkableTile();
+    if (tile) this.player = createPlayer(tile);
+  }
+
+  /** Take the Player out of the office (no despawn effect) and forget the direction its keys held. */
+  removePlayer(): void {
+    this.player = null;
+    this.heldDir = null;
+  }
+
+  /**
+   * The direction the direction keys hold; null when none is held. It walks
+   * the Player (`player` mode) or the selected agent (`free` mode, see
+   * `keysSteerAgents`) from its next tile centre on; null stops it there.
+   */
+  setHeldDirection(dir: Direction | null): void {
+    this.heldDir = dir;
+  }
+
+  /**
+   * Whether the direction keys steer the selected agent instead of the Player:
+   * the camera's `free` mode, in an office that has a Player. There, a click
+   * on a character only selects it (its terminal is not raised, which would
+   * take the keyboard away). Without a Player the office is as it always was.
+   */
+  keysSteerAgents(): boolean {
+    return this.cameraMode === 'free' && this.player !== null;
+  }
+
+  /**
+   * A click (not a phone tap) on the character of agent `id`.
+   *
+   * - In the camera's `player` mode, a click on a main agent or Teammate
+   *   takes it over: the camera goes `free` and the agent is selected and
+   *   followed, so the direction keys walk it from the next key on.
+   * - In `free` mode (with a Player), a click toggles the selection.
+   * - Otherwise — no Player, or a sub-agent clicked in `player` mode — the
+   *   click toggles the selection and raises the terminal, as it always did.
+   *
+   * @returns `raiseTerminal`: whether the caller should focus the agent's
+   *   terminal (never while the keys steer agents: it would take the
+   *   keyboard). `cameraModeChanged`: whether this click switched the mode to
+   *   `free`, for the caller to remember it.
+   */
+  clickAgent(id: number): { raiseTerminal: boolean; cameraModeChanged: boolean } {
+    const ch = this.characters.get(id);
+    const takeOver =
+      this.cameraMode === 'player' && this.player !== null && ch !== undefined && !ch.isSubagent;
+    if (takeOver) {
+      this.cameraMode = 'free';
+      this.selectedAgentId = id;
+      this.cameraFollowId = id;
+      return { raiseTerminal: false, cameraModeChanged: true };
+    }
+    if (this.selectedAgentId === id) {
+      this.selectedAgentId = null;
+      this.cameraFollowId = null;
+    } else {
+      this.selectedAgentId = id;
+      this.cameraFollowId = id;
+    }
+    return { raiseTerminal: !this.keysSteerAgents(), cameraModeChanged: false };
+  }
+
+  /** Whether the world point is on the Player's sprite (16×24, anchored bottom-centre, the agents' own hit box). False without a Player. */
+  isPlayerAt(worldX: number, worldY: number): boolean {
+    const p = this.player;
+    if (!p) return false;
+    return (
+      worldX >= p.x - CHARACTER_HIT_HALF_WIDTH &&
+      worldX <= p.x + CHARACTER_HIT_HALF_WIDTH &&
+      worldY >= p.y - CHARACTER_HIT_HEIGHT &&
+      worldY <= p.y
+    );
+  }
+
+  /**
+   * A click on the Player: the camera's `player` mode — the keys walk the
+   * Player again and the camera returns to it; a steered agent is released on
+   * the next frame. The agent selection is untouched.
+   *
+   * @returns `cameraModeChanged`: whether this click switched the mode, for
+   *   the caller to remember it. False when it already followed the Player.
+   */
+  clickPlayer(): { cameraModeChanged: boolean } {
+    if (this.cameraMode === 'player') return { cameraModeChanged: false };
+    this.cameraMode = 'player';
+    return { cameraModeChanged: true };
+  }
+
+  /**
+   * Settle who the keys steer this frame: keep, take or release the steered
+   * agent. Sub-agents and characters mid spawn/despawn are never steered.
+   * Taking one over drops all of its own path but the step in progress.
+   */
+  private resolveSteeredAgent(): void {
+    const selected =
+      this.keysSteerAgents() && this.selectedAgentId !== null
+        ? this.characters.get(this.selectedAgentId)
+        : undefined;
+    const steerable = selected && !selected.isSubagent && selected.matrixEffect === null;
+    if (!steerable) {
+      this.steeredAgentId = null;
+    } else if (this.steeredAgentId !== selected.id) {
+      this.steeredAgentId = null;
+      if (this.heldDir !== null) {
+        this.steeredAgentId = selected.id;
+        selected.path = selected.path.slice(0, 1);
+      }
+    }
+  }
+
+  /** Switch the camera between following the Player and ignoring it. Selection is untouched. */
+  setCameraMode(mode: CameraMode): void {
+    this.cameraMode = mode;
+  }
+
+  /**
+   * The character the camera centres on, if any: the Player in `player` mode
+   * (whatever agent is followed, and through manual pans), otherwise the
+   * followed agent. An office without a Player behaves as `free`.
+   */
+  cameraFollowTarget(): Character | undefined {
+    if (this.cameraMode === 'player' && this.player) return this.player;
+    return this.cameraFollowId !== null ? this.characters.get(this.cameraFollowId) : undefined;
+  }
+
+  /**
+   * The world-space point the camera drifts to this frame, or null for a
+   * camera left where it is. In `player` mode: the Intro's ask while it is up
+   * (until a manual pan cancels it), else the Player. In `free` mode, or
+   * without a Player: the followed agent, else the Intro's ask.
+   */
+  cameraFocus(): { x: number; y: number } | null {
+    if (this.cameraMode === 'player' && this.player) {
+      return this.greeterCameraTarget ?? this.player;
+    }
+    return this.cameraFollowTarget() ?? this.greeterCameraTarget;
   }
 
   /** Move a character to a random walkable tile */
@@ -1216,6 +1427,17 @@ export class OfficeState {
       this.greeter = null;
     }
 
+    // The Player runs its own update, never the agents' FSM: steered by the
+    // held key in the camera's player mode, standing (after the step in
+    // progress) while the keys steer an agent instead.
+    this.resolveSteeredAgent();
+    if (this.player) {
+      tickBlink(this.player, dt, false);
+      this.player.keysFocus = this.cameraMode === 'player';
+      const dir = this.keysSteerAgents() ? null : this.heldDir;
+      updatePlayer(this.player, dt, dir, this.tileMap, this.blockedTiles);
+    }
+
     const toDelete: number[] = [];
     for (const ch of this.characters.values()) {
       tickBlink(ch, dt, ch.state === CharacterState.TYPE);
@@ -1225,7 +1447,12 @@ export class OfficeState {
         continue; // skip normal FSM while the effect is (or just was) active
       }
 
-      if (ch.isSubagent) {
+      if (ch.id === this.steeredAgentId) {
+        // Taken over by the keys: its own seat stays walkable for it.
+        this.withOwnSeatUnblocked(ch, () =>
+          updatePlayer(ch, dt, this.heldDir, this.tileMap, this.blockedTiles),
+        );
+      } else if (ch.isSubagent) {
         const lead = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
         // Helpers gather around the lead's seat, not the lead: an idle lead
         // wanders, and its helpers should not trail it around the office.
@@ -1296,11 +1523,13 @@ export class OfficeState {
   }
 
   /** Everything the renderer draws: the agents plus, while the first-run ask
-   *  is up, the consent greeter. This is the ONE place the greeter joins the
-   *  agents — every other consumer reads `characters` and gets agents only. */
+   *  is up, the consent greeter, plus the Player. This is the ONE place the
+   *  greeter and the Player join the agents — every other consumer reads
+   *  `characters` and gets agents only. */
   getCharacters(): Character[] {
     const chars = Array.from(this.characters.values());
     if (this.greeter) chars.push(this.greeter);
+    if (this.player) chars.push(this.player);
     return chars;
   }
 
