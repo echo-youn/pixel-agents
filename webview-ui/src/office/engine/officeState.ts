@@ -26,6 +26,7 @@ import {
   layoutToSeats,
   layoutToTileMap,
 } from '../layout/layoutSerializer.js';
+import { linkedPortal, portalAt } from '../layout/portals.js';
 import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
 import { pairWorkstations } from '../layout/workstations.js';
 import { getPetCount, getPetName } from '../sprites/petSpriteData.js';
@@ -223,6 +224,10 @@ export class OfficeState {
    * setShownMap.
    */
   shownMapId: string = MAIN_MAP_ID;
+  /** While true (the layout editor is open) showMap and selectAndFollow never
+   *  change the shown map: the editor edits the map on screen. A deleted map
+   *  still gives way to the main one. */
+  mapLocked = false;
   /** Set by every change of the shown map: the camera jumps to its focus
    *  instead of drifting there. The canvas clears it once it has. */
   cameraSnapPending = false;
@@ -352,11 +357,7 @@ export class OfficeState {
     this.load(mapId);
     this.shownMapId = mapId;
     this.cameraSnapPending = true;
-    const elsewhere = (id: number | null): boolean =>
-      id !== null && this.characters.get(id)?.mapId !== mapId;
-    if (elsewhere(this.selectedAgentId)) this.selectedAgentId = null;
-    if (elsewhere(this.cameraFollowId)) this.cameraFollowId = null;
-    if (elsewhere(this.hoveredAgentId)) this.hoveredAgentId = null;
+    this.forgetSelectionElsewhere();
   }
 
   /**
@@ -439,6 +440,112 @@ export class OfficeState {
     ch.path = [];
     ch.moveProgress = 0;
     if (dir !== undefined) ch.dir = dir;
+  }
+
+  /**
+   * The user picked map `mapId` (the map button): show it. In the camera's
+   * `player` mode (with a Player) the mode goes `free` — the Player is on
+   * another map, and the next frame would otherwise show its map again.
+   * No-op while the map is locked, for an unknown id, or for the shown map.
+   *
+   * @returns `cameraModeChanged`: whether this switched the mode to `free`,
+   *   for the caller to remember it.
+   */
+  showMap(mapId: string): { cameraModeChanged: boolean } {
+    if (this.mapLocked || mapId === this.shownMapId || !this.maps.has(mapId)) {
+      return { cameraModeChanged: false };
+    }
+    this.setShownMap(mapId);
+    if (this.cameraMode !== 'player' || this.player === null) return { cameraModeChanged: false };
+    this.cameraMode = 'free';
+    return { cameraModeChanged: true };
+  }
+
+  /**
+   * Carry a character that just stepped onto a portal of the shown map to the
+   * portal it is linked with: it stands there, facing the way it walked, on
+   * that portal's map. Nothing happens on a tile without a portal, through a
+   * link that is not live (portals.ts linkedPortal), or to a destination tile
+   * that is not walkable.
+   *
+   * @returns The map it arrived on, or null when it did not travel.
+   */
+  private throughPortal(ch: Character): string | null {
+    const portal = portalAt(this.layout, ch.tileCol, ch.tileRow);
+    if (!portal?.to) return null;
+    const dest = linkedPortal(this.getLayouts(), { mapId: ch.mapId, portalId: portal.id });
+    if (!dest) return null;
+    const { col, row } = dest.portal;
+    const open = this.withMap(dest.mapId, () =>
+      isWalkable(col, row, this.tileMap, this.blockedTiles),
+    );
+    if (!open) return null;
+    ch.mapId = dest.mapId;
+    this.standOn(ch, { col, row });
+    return dest.mapId;
+  }
+
+  /**
+   * Run `step` (one frame of a key-steered character on the shown map) and,
+   * when it ended a step on a new tile, take the character through the portal
+   * there. Arriving on a portal is not stepping onto it, so the trip back
+   * needs a step off and on again.
+   *
+   * @returns The map it travelled to, or null.
+   */
+  private steerThroughPortals(ch: Character, step: () => void): string | null {
+    const { tileCol, tileRow } = ch;
+    step();
+    if (ch.tileCol === tileCol && ch.tileRow === tileRow) return null;
+    return this.throughPortal(ch);
+  }
+
+  /**
+   * Bring a working agent back to the map of its seat. Does nothing unless it
+   * is active, has a seat on another map than the one it stands on, and the
+   * keys are not steering it.
+   *
+   * On a seat map that is shown it appears on a portal and walks to its seat:
+   * the walkable portal linked with the map it left, else the first walkable
+   * one, else (no portal) it is seated at once. On a seat map that is not
+   * shown it is seated at once — nothing would walk it there.
+   */
+  private returnHome(ch: Character): void {
+    if (!ch.isActive || ch.isSubagent || ch.id === this.steeredAgentId) return;
+    const home = this.seatOf(ch.seatId);
+    if (!home || home.mapId === ch.mapId) return;
+    const left = ch.mapId;
+    const door =
+      home.mapId === this.shownMapId
+        ? this.withMap(home.mapId, () => {
+            const open = (this.layout.portals ?? []).filter((p) =>
+              isWalkable(p.col, p.row, this.tileMap, this.blockedTiles),
+            );
+            return open.find((p) => p.to?.mapId === left) ?? open[0] ?? null;
+          })
+        : null;
+    ch.mapId = home.mapId;
+    this.forgetSelectionElsewhere();
+    ch.frame = 0;
+    ch.frameTimer = 0;
+    if (door) {
+      // Idle and active: the FSM finds the path to the seat on its next frame.
+      this.standOn(ch, door);
+      ch.state = CharacterState.IDLE;
+      return;
+    }
+    const { seat } = home;
+    this.standOn(ch, { col: seat.seatCol, row: seat.seatRow }, seat.facingDir);
+    ch.state = CharacterState.TYPE;
+  }
+
+  /** Let go of a selected, followed or hovered character that is no longer on the shown map. */
+  private forgetSelectionElsewhere(): void {
+    const elsewhere = (id: number | null): boolean =>
+      id !== null && this.characters.get(id)?.mapId !== this.shownMapId;
+    if (elsewhere(this.selectedAgentId)) this.selectedAgentId = null;
+    if (elsewhere(this.cameraFollowId)) this.cameraFollowId = null;
+    if (elsewhere(this.hoveredAgentId)) this.hoveredAgentId = null;
   }
 
   /** Every character of every map, the greeter and the Player included (the e2e snapshot). */
@@ -725,7 +832,7 @@ export class OfficeState {
    */
   clickPlayer(): { cameraModeChanged: boolean } {
     if (this.cameraMode === 'player') return { cameraModeChanged: false };
-    this.cameraMode = 'player';
+    this.setCameraMode('player');
     return { cameraModeChanged: true };
   }
 
@@ -750,6 +857,7 @@ export class OfficeState {
    * Settle who the keys steer this frame: keep, take or release the steered
    * agent. Sub-agents and characters mid spawn/despawn are never steered.
    * Taking one over drops all of its own path but the step in progress.
+   * Letting one go sends it back to its seat's map if it is working (returnHome).
    */
   private resolveSteeredAgent(): void {
     const selected =
@@ -757,6 +865,7 @@ export class OfficeState {
         ? this.characters.get(this.selectedAgentId)
         : undefined;
     const steerable = selected && !selected.isSubagent && selected.matrixEffect === null;
+    const previous = this.steeredAgentId;
     if (!steerable) {
       this.steeredAgentId = null;
     } else if (this.steeredAgentId !== selected.id) {
@@ -766,11 +875,19 @@ export class OfficeState {
         selected.path = selected.path.slice(0, 1);
       }
     }
+    // Let go on another map than its seat's while it works: back to work.
+    if (previous !== null && previous !== this.steeredAgentId) {
+      const released = this.characters.get(previous);
+      if (released) this.returnHome(released);
+    }
   }
 
-  /** Switch the camera between following the Player and ignoring it. Selection is untouched. */
+  /** Switch the camera between following the Player and ignoring it. Back on
+   *  the Player, the office shows the Player's map (a selected agent left on
+   *  another one is let go). Otherwise the selection is untouched. */
   setCameraMode(mode: CameraMode): void {
     this.cameraMode = mode;
+    if (mode === 'player' && this.player) this.setShownMap(this.player.mapId);
   }
 
   /**
@@ -1126,12 +1243,26 @@ export class OfficeState {
     this.cancelGreeterCamera();
   }
 
-  /** Select an agent's character and have the camera follow it — what a card
-   *  tap does to the office. No-op for an agent with no character. */
-  selectAndFollow(id: number): void {
-    if (!this.characters.has(id)) return;
+  /**
+   * Select an agent's character and have the camera follow it — what a card
+   * tap does to the office. An agent on another map brings its map on screen
+   * first (showMap), unless `switchMap` is false or the map is locked: then
+   * it is left unselected. No-op for an agent with no character.
+   *
+   * @returns `cameraModeChanged`: whether showing its map took the camera off
+   *   the Player (mode `free`), for the caller to remember it.
+   */
+  selectAndFollow(id: number, opts?: { switchMap?: boolean }): { cameraModeChanged: boolean } {
+    const ch = this.characters.get(id);
+    if (!ch) return { cameraModeChanged: false };
+    let cameraModeChanged = false;
+    if (ch.mapId !== this.shownMapId) {
+      if (opts?.switchMap === false || this.mapLocked) return { cameraModeChanged: false };
+      cameraModeChanged = this.showMap(ch.mapId).cameraModeChanged;
+    }
     this.selectedAgentId = id;
     this.cameraFollowId = id;
+    return { cameraModeChanged };
   }
 
   /** The agent that owns `id`'s terminal: a sub-agent's parent, else itself. */
@@ -1460,6 +1591,7 @@ export class OfficeState {
         ch.path = [];
         ch.moveProgress = 0;
       }
+      if (active) this.returnHome(ch);
       this.rebuildFurnitureInstances();
     }
   }
@@ -1761,11 +1893,19 @@ export class OfficeState {
     // held key in the camera's player mode, standing (after the step in
     // progress) while the keys steer an agent instead.
     this.resolveSteeredAgent();
+    // The map a portal trip of this frame brings on screen, shown once the
+    // frame's updates are done (they run against the map shown now).
+    let showNext: string | null = null;
     if (this.player) this.player.keysFocus = this.cameraMode === 'player';
     if (this.player && this.player.mapId === this.shownMapId) {
       tickBlink(this.player, dt, false);
       const dir = this.keysSteerAgents() ? null : this.heldDir;
-      updatePlayer(this.player, dt, dir, this.tileMap, this.blockedTiles);
+      const player = this.player;
+      const arrivedOn = this.steerThroughPortals(player, () =>
+        updatePlayer(player, dt, dir, this.tileMap, this.blockedTiles),
+      );
+      // The office shows the map of whoever the camera is on.
+      if (arrivedOn && this.cameraMode === 'player') showNext = arrivedOn;
     }
 
     // Only the shown map runs: characters and pets of the others stand still.
@@ -1781,9 +1921,12 @@ export class OfficeState {
 
       if (ch.id === this.steeredAgentId) {
         // Taken over by the keys: its own seat stays walkable for it.
-        this.withOwnSeatUnblocked(ch, () =>
-          updatePlayer(ch, dt, this.heldDir, this.tileMap, this.blockedTiles),
+        const arrivedOn = this.steerThroughPortals(ch, () =>
+          this.withOwnSeatUnblocked(ch, () =>
+            updatePlayer(ch, dt, this.heldDir, this.tileMap, this.blockedTiles),
+          ),
         );
+        if (arrivedOn) showNext = arrivedOn;
       } else if (ch.isSubagent) {
         const lead = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
         // Helpers gather around the lead's seat, not the lead: an idle lead
@@ -1818,6 +1961,7 @@ export class OfficeState {
     for (const id of toDelete) {
       this.characters.delete(id);
     }
+    if (showNext) this.setShownMap(showNext);
 
     // A PC turns on when its agent sits down to work, not when the turn starts.
     const lit = this.litWorkstations();
