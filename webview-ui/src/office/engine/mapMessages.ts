@@ -29,6 +29,19 @@ export function applyLayoutLoaded(os: OfficeState, layout: unknown): OfficeLayou
 }
 
 /**
+ * Apply a layout the user imported from a file: like `layoutLoaded`, it
+ * replaces the MAIN map, whatever map is shown.
+ *
+ * @param layout A version 1 layout, already checked by the caller.
+ * @returns Whether the main map is the one on screen — only then is the
+ *   imported layout the editor's new saved checkpoint.
+ */
+export function applyImportedMainLayout(os: OfficeState, layout: OfficeLayout): boolean {
+  os.rebuildMap(MAIN_MAP_ID, layout);
+  return os.shownMapId === MAIN_MAP_ID;
+}
+
+/**
  * Apply a `mapsLoaded` message: the maps beside the main one, and the main
  * map's name. Entries that are not a map with a layout this build draws are
  * left out (a map this office then has no room for is dropped like a deleted

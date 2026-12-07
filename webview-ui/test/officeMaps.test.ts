@@ -12,7 +12,11 @@ import assert from 'node:assert/strict';
 
 import { beforeAll, test } from 'vitest';
 
-import { applyLayoutLoaded, applyMapsLoaded } from '../src/office/engine/mapMessages.js';
+import {
+  applyImportedMainLayout,
+  applyLayoutLoaded,
+  applyMapsLoaded,
+} from '../src/office/engine/mapMessages.js';
 import { OfficeState } from '../src/office/engine/officeState.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
 import { buildDynamicCatalog } from '../src/office/layout/furnitureCatalog.js';
@@ -452,4 +456,65 @@ test("mapsLoaded brings in the valid maps and the main map's name", () => {
   assert.equal(os.mapOfSeat('g'), 'm2');
   assert.doesNotThrow(() => applyMapsLoaded(os, 'junk', undefined));
   assert.deepEqual(os.getMaps(), [{ id: 'main', name: 'Office' }]);
+});
+
+test('the layout editor locks the map and stills the portals while it is open', () => {
+  const os = office();
+  os.setEditing(true);
+  assert.deepEqual([os.mapLocked, os.portalsEnabled], [true, false]);
+  os.setEditing(false);
+  assert.deepEqual([os.mapLocked, os.portalsEnabled], [false, true]);
+});
+
+test("closing the layout editor brings the Player's map back while the camera is on the Player", () => {
+  const os = office();
+  os.spawnPlayer('echo');
+  os.setEditing(true);
+  os.setShownMap('m2'); // the editor's map row
+  assert.equal(os.cameraMode, 'player');
+
+  os.setEditing(false);
+
+  assert.equal(os.shownMapId, 'main', 'the keys walk the Player: its map is the one shown');
+  assert.ok(os.getCharacters().includes(os.player!));
+});
+
+test('closing the layout editor with a free camera leaves the edited map on screen', () => {
+  const os = office();
+  os.spawnPlayer('echo');
+  os.setCameraMode('free');
+  os.setEditing(true);
+  os.setShownMap('m2');
+  os.setEditing(false);
+  assert.equal(os.shownMapId, 'm2');
+});
+
+test('the camera does not chase a Player that is on another map', () => {
+  const os = office();
+  os.spawnPlayer('echo');
+  os.setEditing(true);
+  os.setShownMap('m2');
+  assert.equal(os.cameraMode, 'player');
+  assert.equal(os.cameraFocus(), null);
+  assert.equal(os.cameraFollowTarget(), undefined);
+});
+
+test("the main layout is the main map's whatever map is shown", () => {
+  const os = office();
+  os.setShownMap('m2');
+  assert.equal(os.getMainLayout().furniture[0].uid, 'a');
+  assert.equal(os.getLayout().furniture[0].uid, 'g');
+});
+
+test('an imported layout replaces the main map and says whether that is the map on screen', () => {
+  const os = office();
+  const imported = layoutWith({ z: [1, 1] });
+  assert.equal(applyImportedMainLayout(os, imported), true);
+  assert.equal(os.getMainLayout().furniture[0].uid, 'z');
+
+  os.setShownMap('m2');
+  const shown = os.getLayout();
+  assert.equal(applyImportedMainLayout(os, layoutWith({ y: [1, 1] })), false);
+  assert.equal(os.getLayout(), shown, 'the Garden on screen is untouched');
+  assert.equal(os.getMainLayout().furniture[0].uid, 'y');
 });

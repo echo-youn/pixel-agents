@@ -245,10 +245,8 @@ export function useEditorActions(
     setIsEditMode((prev) => {
       const next = !prev;
       editorState.isEditMode = next;
-      // The editor edits the map on screen: while it is open nothing else
-      // changes that map (the map button, a card) and portals carry no one.
-      getOfficeState().mapLocked = next;
-      getOfficeState().portalsEnabled = !next;
+      // The editor edits the map on screen (OfficeState.setEditing).
+      getOfficeState().setEditing(next);
       if (next) {
         // Initialize wallColor from existing wall tiles so new walls match
         const os = getOfficeState();

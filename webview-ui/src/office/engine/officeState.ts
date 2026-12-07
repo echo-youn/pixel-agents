@@ -584,6 +584,24 @@ export class OfficeState {
     if (elsewhere(this.hoveredAgentId)) this.hoveredAgentId = null;
   }
 
+  /**
+   * The layout editor opened or closed. While it is open it edits the map on
+   * screen: nothing but its own map row changes that map (mapLocked) and
+   * portals carry no one (portalsEnabled). When it closes with the camera on
+   * the Player, the Player's map comes back — the keys walk the Player, and
+   * the editor may have left another map on screen.
+   */
+  setEditing(editing: boolean): void {
+    this.mapLocked = editing;
+    this.portalsEnabled = !editing;
+    if (!editing) this.setCameraMode(this.cameraMode);
+  }
+
+  /** The main map's layout, whatever map is shown (what Export saves). */
+  getMainLayout(): OfficeLayout {
+    return this.runtimeOf(MAIN_MAP_ID)!.layout;
+  }
+
   /** Every character of every map, the greeter and the Player included (the e2e snapshot). */
   getAllCharacters(): Character[] {
     const chars = Array.from(this.characters.values());
@@ -928,11 +946,14 @@ export class OfficeState {
 
   /**
    * The character the camera centres on, if any: the Player in `player` mode
-   * (whatever agent is followed, and through touch pans), otherwise the
-   * followed agent. An office without a Player behaves as `free`.
+   * (whatever agent is followed, and through touch pans; none while the
+   * Player is on another map than the one shown), otherwise the followed agent. An office without a Player behaves as `free`.
    */
   cameraFollowTarget(): Character | undefined {
-    if (this.cameraMode === 'player' && this.player) return this.player;
+    if (this.cameraMode === 'player' && this.player) {
+      // On another map (the layout editor is showing one): nothing to centre on.
+      return this.player.mapId === this.shownMapId ? this.player : undefined;
+    }
     return this.cameraFollowId !== null ? this.characters.get(this.cameraFollowId) : undefined;
   }
 
@@ -944,7 +965,7 @@ export class OfficeState {
    */
   cameraFocus(): { x: number; y: number } | null {
     if (this.cameraMode === 'player' && this.player) {
-      return this.greeterCameraTarget ?? this.player;
+      return this.greeterCameraTarget ?? this.cameraFollowTarget() ?? null;
     }
     return this.cameraFollowTarget() ?? this.greeterCameraTarget;
   }

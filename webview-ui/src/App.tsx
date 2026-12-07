@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import { MAIN_MAP_ID, MAX_MAPS } from '../../core/src/constants.js';
+import { MAX_MAPS } from '../../core/src/constants.js';
 import { toMajorMinor } from './changelogData.js';
 import { CharactersView } from './characters/ui/CharactersView.js';
 import { AgentCardBar } from './components/AgentCardBar.js';
@@ -52,6 +52,7 @@ import { EditorToolbar } from './office/editor/EditorToolbar.js';
 import { MapBar } from './office/editor/MapBar.js';
 import { linkTargets } from './office/editor/mapSave.js';
 import { PortalPanel } from './office/editor/PortalPanel.js';
+import { applyImportedMainLayout } from './office/engine/mapMessages.js';
 import { OfficeState } from './office/engine/officeState.js';
 import { exportLayoutToFile } from './office/layout/exportLayout.js';
 import { isRotatable } from './office/layout/furnitureCatalog.js';
@@ -528,7 +529,8 @@ function App() {
     (officeState.getLayout().areas?.length ?? 0) > 0 || areaDirectories.length > 0;
 
   const handleExportLayout = useCallback(() => {
-    exportLayoutToFile(getOfficeState().getLayout());
+    // The main map: Export and Import are the main map's, whatever map is shown.
+    exportLayoutToFile(getOfficeState().getMainLayout());
   }, []);
 
   const handleImportLayout = useCallback(
@@ -556,13 +558,16 @@ function App() {
             return;
           }
           const migrated = migrateLayoutColors(imported as unknown as OfficeLayout);
-          getOfficeState().rebuildMap(MAIN_MAP_ID, migrated);
-          editor.setLastSavedLayout(migrated);
+          const mainIsShown = applyImportedMainLayout(getOfficeState(), migrated);
           transport.send({
             type: 'saveLayout',
             layout: migrated as unknown as Record<string, unknown>,
           });
-          editor.markClean();
+          // The editor's checkpoint and dirty flag belong to the map on screen.
+          if (mainIsShown) {
+            editor.setLastSavedLayout(migrated);
+            editor.markClean();
+          }
         } catch {
           window.alert('Failed to read or parse layout file.');
         }

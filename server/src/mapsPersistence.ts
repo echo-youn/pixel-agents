@@ -191,15 +191,16 @@ export function handleMapsClientMessage(
 
 /**
  * Follow maps.json for changes another process makes (another window, the other surface,
- * a hand edit) and call `onExternalChange` after each one that is a valid maps file.
- * Dispose on shutdown.
+ * a hand edit) and hand the maps then on disk to `broadcast`. A rewrite that is not a
+ * valid maps file is ignored. Both surfaces watch, like characters.json. Dispose on shutdown.
  */
-export function watchMaps(onExternalChange: () => void): JsonFileWatcher {
+export function watchMaps(broadcast: (message: MapsMessage) => void): JsonFileWatcher {
   return watchJsonFile(mapsFilePath(), 'maps', (value) => {
-    if (!parseMapsFile(value)) {
+    const file = parseMapsFile(value);
+    if (!file) {
       console.warn('[Pixel Agents] Ignoring malformed maps.json change');
       return;
     }
-    onExternalChange();
+    broadcast(mapsLoadedMessage(file));
   });
 }

@@ -157,7 +157,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       (m) => this.store.broadcast(m),
       this.store,
     );
-    this.mapsWatcher = watchMaps(() => this.store.broadcast(mapsLoadedMessage()));
+    this.mapsWatcher = watchMaps((m) => this.store.broadcast(m));
     // Workspace folders are this host's Directory contribution, so a folder
     // added to or removed from the workspace changes the union the drawer
     // shows. Registered once here (not per resolveWebviewView) and buffered

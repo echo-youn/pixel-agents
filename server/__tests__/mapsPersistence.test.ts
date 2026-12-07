@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentStateStore } from '../src/agentStateStore.js';
 import { handleClientMessage } from '../src/clientMessageHandler.js';
@@ -10,6 +10,7 @@ import {
   mapsLoadedMessage,
   parseMapsFile,
   readMaps,
+  watchMaps,
 } from '../src/mapsPersistence.js';
 
 /**
@@ -176,6 +177,38 @@ describe('mapsPersistence', () => {
     expect(parseMapsFile([])).toBeNull();
     const eight = Array.from({ length: 8 }, (_, i) => ({ ...map, id: `m${i}` }));
     expect(parseMapsFile({ version: 1, maps: eight })).toBeNull();
+  });
+
+  describe('a change another process makes', () => {
+    let watcher: { dispose(): void } | null = null;
+    afterEach(() => {
+      watcher?.dispose();
+      watcher = null;
+    });
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    it('is broadcast as the maps now on disk', async () => {
+      const heard: Array<Record<string, unknown>> = [];
+      watcher = watchMaps((m) => heard.push(m));
+      await wait(); // mtime resolution: the rewrite must land on a later timestamp
+      const maps = [{ id: 'm2', name: 'Garden', layout: layout() }];
+      writeRaw(JSON.stringify({ version: 1, maps }));
+
+      await vi.waitFor(() => expect(heard).toHaveLength(1), { timeout: 5000 });
+      expect(heard[0]).toEqual({ type: 'mapsLoaded', maps });
+    });
+
+    it('ignores our own saves and a rewrite that is not a maps file', async () => {
+      writeRaw(JSON.stringify({ version: 1, maps: [] }));
+      const heard: Array<Record<string, unknown>> = [];
+      watcher = watchMaps((m) => heard.push(m));
+      await wait();
+      handle({ type: 'saveMap', id: 'm2', name: 'Garden', layout: layout() });
+      await wait();
+      writeRaw(JSON.stringify({ version: 1, maps: 'none' }));
+      await new Promise((resolve) => setTimeout(resolve, 2500)); // past one poll
+      expect(heard).toEqual([]);
+    });
   });
 
   describe('over the wire', () => {
