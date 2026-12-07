@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import { MAIN_MAP_ID } from '../../core/src/constants.js';
 import { toMajorMinor } from './changelogData.js';
 import { CharactersView } from './characters/ui/CharactersView.js';
 import { AgentCardBar } from './components/AgentCardBar.js';
@@ -533,7 +534,7 @@ function App() {
             return;
           }
           const migrated = migrateLayoutColors(imported as unknown as OfficeLayout);
-          getOfficeState().rebuildFromLayout(migrated);
+          getOfficeState().rebuildMap(MAIN_MAP_ID, migrated);
           editor.setLastSavedLayout(migrated);
           transport.send({
             type: 'saveLayout',

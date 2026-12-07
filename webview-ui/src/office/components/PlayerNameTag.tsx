@@ -15,7 +15,8 @@ interface PlayerNameTagProps {
 /**
  * The Player's name, always shown over its head (DOM, in the office's overlay
  * layer beside the agents' labels). Re-projected every frame, since the Player
- * and the camera both move. Draws nothing while the office has no Player.
+ * and the camera both move. Draws nothing while the office has no Player or
+ * shows a map the Player is not on.
  * Never takes pointer events: clicks reach the office under it.
  */
 export function PlayerNameTag({ officeState, containerRef, zoom, panRef }: PlayerNameTagProps) {
@@ -33,7 +34,7 @@ export function PlayerNameTag({ officeState, containerRef, zoom, panRef }: Playe
   const el = containerRef.current;
   const player = officeState.player;
   const name = officeState.playerName;
-  if (!el || !player || !name) return null;
+  if (!el || !player || !name || player.mapId !== officeState.shownMapId) return null;
   const project = overlayProjection(
     officeState.getLayout(),
     el.getBoundingClientRect(),

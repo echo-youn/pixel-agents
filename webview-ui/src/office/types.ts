@@ -208,6 +208,9 @@ export interface Blinker {
 
 export interface Character extends Blinker {
   id: number;
+  /** The map the character stands on. An agent's seat may be on another one
+   *  (it was steered out through a portal): OfficeState.mapOfSeat. */
+  mapId: string;
   state: CharacterState;
   dir: Direction;
   /** Pixel position */

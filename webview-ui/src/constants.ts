@@ -249,6 +249,9 @@ export const GREETER_ID = -1_000_000_000;
  *  Like GREETER_ID, far outside agent ids (positive) and sub-agent ids
  *  (small negatives). */
 export const PLAYER_ID = -1_000_000_001;
+/** The main map's name until the user gives it one. */
+export const DEFAULT_MAIN_MAP_NAME = 'Office';
+
 /** localStorage key of the camera mode ("player" | "free", office/cameraMode.ts). */
 export const CAMERA_MODE_STORAGE_KEY = 'pixel-agents.cameraMode';
 /** World px above the Player's anchor (the centre of its tile) where its name tag's bottom sits: just over the head. */

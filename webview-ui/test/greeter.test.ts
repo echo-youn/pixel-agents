@@ -198,7 +198,7 @@ test('a layout rebuild never seats or repositions the greeter', () => {
   const ch = os.greeter!;
   const { tileCol, tileRow } = ch;
 
-  os.rebuildFromLayout(floorLayout());
+  os.rebuildMap('main', floorLayout());
 
   assert.equal(ch.seatId, null, 'still unseated after rebuild');
   assert.equal(ch.tileCol, tileCol);

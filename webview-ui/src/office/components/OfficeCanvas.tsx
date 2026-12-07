@@ -195,7 +195,7 @@ export function OfficeCanvas({
           hoveredAgentId: officeState.hoveredAgentId,
           hoveredTile: officeState.hoveredTile,
           seats: officeState.seats,
-          characters: officeState.characters,
+          characters: officeState.charactersHere(),
         };
 
         const layout = officeState.getLayout();

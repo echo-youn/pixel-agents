@@ -1,0 +1,391 @@
+/**
+ * Several maps in one office (the OfficeState half): every map keeps its own
+ * tiles, seats and pets, one is shown, and a character lives on exactly one.
+ *
+ * What these tests pin is what showing another map must NOT do — move, reseat
+ * or lose anyone — and what happens to characters the office is not looking at.
+ *
+ * Run with: npm test
+ */
+
+import assert from 'node:assert/strict';
+
+import { beforeAll, test } from 'vitest';
+
+import { OfficeState } from '../src/office/engine/officeState.js';
+import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
+import { buildDynamicCatalog } from '../src/office/layout/furnitureCatalog.js';
+import { isWalkable } from '../src/office/layout/tileMap.js';
+import type { Character, OfficeLayout, OfficeMap } from '../src/office/types.js';
+import { TILE_SIZE, TileType } from '../src/office/types.js';
+
+beforeAll(() => {
+  const catalog: LoadedAssetData['catalog'] = [
+    {
+      id: 'CHAIR',
+      label: 'CHAIR',
+      category: 'chairs',
+      width: 16,
+      height: 16,
+      footprintW: 1,
+      footprintH: 1,
+      isDesk: false,
+    },
+  ];
+  assert.ok(buildDynamicCatalog({ catalog, sprites: { CHAIR: [['']] } }));
+});
+
+/** A 9×7 floor with a chair (a seat) at each given spot, uid → [col, row]. */
+function layoutWith(chairs: Record<string, [number, number]>, cols = 9, rows = 7): OfficeLayout {
+  return {
+    version: 1,
+    cols,
+    rows,
+    tiles: new Array<TileType>(cols * rows).fill(TileType.FLOOR_1),
+    furniture: Object.entries(chairs).map(([uid, [col, row]]) => ({
+      uid,
+      type: 'CHAIR',
+      col,
+      row,
+    })),
+  };
+}
+
+const mainLayout = (): OfficeLayout => layoutWith({ a: [2, 2], b: [4, 2] });
+const gardenLayout = (): OfficeLayout => layoutWith({ g: [3, 3] });
+const garden = (): OfficeMap => ({ id: 'm2', name: 'Garden', layout: gardenLayout() });
+
+/** An office with the main map (seats a, b) and the Garden (seat g). */
+function office(): OfficeState {
+  const os = new OfficeState(mainLayout());
+  os.setExtraMaps([garden()]);
+  return os;
+}
+
+const ch = (os: OfficeState, id: number): Character => os.characters.get(id)!;
+
+function run(os: OfficeState, seconds: number): void {
+  for (let t = 0; t < seconds; t += 1 / 30) os.update(1 / 30);
+}
+
+/** Stand a character on a tile of map `mapId`, as a trip through a portal would. */
+function park(c: Character, mapId: string, col: number, row: number): void {
+  c.mapId = mapId;
+  c.tileCol = col;
+  c.tileRow = row;
+  c.x = col * TILE_SIZE + TILE_SIZE / 2;
+  c.y = row * TILE_SIZE + TILE_SIZE / 2;
+  c.path = [];
+}
+
+test('the office starts on the main map and lists every map, main first', () => {
+  const os = office();
+  assert.equal(os.shownMapId, 'main');
+  assert.deepEqual(os.getMaps(), [
+    { id: 'main', name: 'Office' },
+    { id: 'm2', name: 'Garden' },
+  ]);
+  assert.deepEqual([...os.getLayouts().keys()], ['main', 'm2']);
+  os.setExtraMaps([garden()], 'HQ');
+  assert.equal(os.getMaps()[0].name, 'HQ');
+});
+
+test('showing another map moves and reseats no one', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  const { seatId, x, y } = ch(os, 1);
+
+  os.setShownMap('m2');
+
+  assert.equal(os.shownMapId, 'm2');
+  assert.deepEqual(
+    [ch(os, 1).seatId, ch(os, 1).x, ch(os, 1).y, ch(os, 1).mapId],
+    [seatId, x, y, 'main'],
+  );
+  assert.deepEqual([...os.seats.keys()], ['g'], "the shown map's seats");
+  assert.equal(os.getLayout().furniture[0].uid, 'g');
+});
+
+test('a character on another map is neither drawn nor clickable', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  const { x, y } = ch(os, 1);
+  assert.equal(os.getCharacterAt(x, y - 4), 1);
+
+  os.setShownMap('m2');
+
+  assert.equal(
+    os.getCharacters().some((c) => c.id === 1),
+    false,
+  );
+  assert.equal(os.getCharacterAt(x, y - 4), null);
+  assert.equal(
+    os.getAllCharacters().some((c) => c.id === 1),
+    true,
+  );
+});
+
+test('a map that is not shown stands still', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.setAgentActive(1, false);
+  ch(os, 1).seatTimer = 0;
+  os.setShownMap('m2');
+  const { x, y, state } = ch(os, 1);
+
+  run(os, 30);
+
+  assert.deepEqual([ch(os, 1).x, ch(os, 1).y, ch(os, 1).state], [x, y, state]);
+});
+
+test('unknown map ids are ignored', () => {
+  const os = office();
+  os.setShownMap('nope');
+  assert.equal(os.shownMapId, 'main');
+  assert.equal(os.mapOfSeat('nope'), null);
+  assert.equal(os.mapOfSeat(null), null);
+});
+
+test('new agents sit on the main map first, then on the next map, then stand on main', () => {
+  const os = office();
+  for (const id of [1, 2, 3, 4]) os.addAgent(id, undefined, undefined, undefined, true);
+
+  assert.deepEqual(
+    [1, 2, 3, 4].map((id) => ch(os, id).mapId),
+    ['main', 'main', 'm2', 'main'],
+  );
+  assert.deepEqual(new Set([ch(os, 1).seatId, ch(os, 2).seatId]), new Set(['a', 'b']));
+  assert.equal(ch(os, 3).seatId, 'g');
+  assert.equal(ch(os, 4).seatId, null);
+  assert.ok(isWalkable(ch(os, 4).tileCol, ch(os, 4).tileRow, os.tileMap, os.blockedTiles));
+});
+
+test('seats fill the same way whatever map is shown', () => {
+  const os = office();
+  os.setShownMap('m2');
+  os.addAgent(1, undefined, undefined, undefined, true);
+  assert.equal(ch(os, 1).mapId, 'main');
+  assert.ok(['a', 'b'].includes(ch(os, 1).seatId!));
+  assert.equal(os.mapOfSeat(ch(os, 1).seatId), 'main');
+});
+
+test('an agent asked onto a seat of another map appears on that map', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'g', true);
+  assert.equal(ch(os, 1).mapId, 'm2');
+  assert.deepEqual([ch(os, 1).tileCol, ch(os, 1).tileRow], [3, 3]);
+  assert.equal(os.mapOfSeat('g'), 'm2');
+});
+
+test("a Teammate is seated on the map of its lead's seat", () => {
+  const os = new OfficeState(mainLayout());
+  os.setExtraMaps([{ id: 'm2', name: 'Garden', layout: layoutWith({ g: [3, 3], h: [5, 3] }) }]);
+  os.addAgent(1, undefined, undefined, 'g', true);
+  os.addAgent(2, undefined, undefined, undefined, true, undefined, 1);
+  assert.equal(ch(os, 2).seatId, 'h');
+  assert.equal(ch(os, 2).mapId, 'm2');
+});
+
+test("a sub-agent appears on the map of its lead's seat", () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'g', true);
+  const sub = os.addSubagent(1, 'tool-1');
+  assert.equal(ch(os, sub).mapId, 'm2');
+  assert.equal(ch(os, sub).matrixEffect, null, 'no spawn effect on a map nobody sees');
+  assert.ok(Math.abs(ch(os, sub).tileCol - 3) <= 1 && Math.abs(ch(os, sub).tileRow - 3) <= 1);
+});
+
+test('an agent that leaves a map nobody sees is gone at once', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.selectedAgentId = 1;
+  os.setShownMap('m2');
+
+  os.removeAgent(1);
+
+  assert.equal(os.characters.has(1), false);
+  assert.equal(os.getLayouts().size, 2);
+  os.setShownMap('main');
+  assert.equal(os.seats.get('a')!.assigned, false);
+});
+
+test('sub-agents that leave a map nobody sees are gone at once', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  const one = os.addSubagent(1, 'tool-1');
+  const two = os.addSubagent(1, 'tool-2');
+  const three = os.addSubagent(1, 'tool-3');
+  os.setShownMap('m2');
+
+  os.removeSubagent(1, 'tool-1');
+  assert.equal(os.characters.has(one), false);
+  assert.equal(os.getSubagentId(1, 'tool-1'), null);
+
+  os.removeAllSubagents(1);
+  assert.equal(os.characters.has(two), false);
+  assert.equal(os.characters.has(three), false);
+  assert.equal(os.subagentMeta.size, 0);
+  assert.equal(os.subagentIdMap.size, 0);
+});
+
+test('an agent that appears on a map nobody sees skips the spawn effect', () => {
+  const os = office();
+  os.setShownMap('m2');
+  os.addAgent(9);
+  assert.equal(ch(os, 9).mapId, 'main');
+  assert.equal(ch(os, 9).matrixEffect, null);
+  os.addAgent(10, undefined, undefined, 'g');
+  assert.equal(ch(os, 10).matrixEffect, 'spawn', 'the shown map still plays it');
+});
+
+test('showing another map drops the selection of a character left behind', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.addAgent(2, undefined, undefined, 'g', true);
+  os.selectedAgentId = 1;
+  os.cameraFollowId = 1;
+  os.hoveredAgentId = 1;
+
+  os.setShownMap('m2');
+  assert.deepEqual([os.selectedAgentId, os.cameraFollowId, os.hoveredAgentId], [null, null, null]);
+
+  os.selectedAgentId = 2;
+  os.cameraFollowId = 2;
+  os.setShownMap('m2');
+  assert.deepEqual([os.selectedAgentId, os.cameraFollowId], [2, 2], 'same map: kept');
+});
+
+test('showing another map asks the camera to snap', () => {
+  const os = office();
+  assert.equal(os.cameraSnapPending, false);
+  os.setShownMap('m2');
+  assert.equal(os.cameraSnapPending, true);
+});
+
+test('a layout that arrives again leaves everyone on their map and seat', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.addAgent(2, undefined, undefined, 'g', true);
+  os.addAgent(3, undefined, undefined, 'b', true);
+  park(ch(os, 3), 'm2', 6, 5); // steered out through a portal; its seat stays on main
+  os.addAgent(4, undefined, undefined, undefined, true); // seatless, on main
+  park(ch(os, 4), 'm2', 7, 5);
+  os.spawnPlayer('echo');
+  park(os.player!, 'm2', 1, 5);
+  os.setShownMap('m2');
+  const before = [1, 2, 3, 4].map((id) => [ch(os, id).mapId, ch(os, id).seatId]);
+
+  os.rebuildMap('main', mainLayout());
+  os.setExtraMaps([garden()]);
+
+  assert.deepEqual(
+    [1, 2, 3, 4].map((id) => [ch(os, id).mapId, ch(os, id).seatId]),
+    before,
+  );
+  assert.deepEqual([ch(os, 3).tileCol, ch(os, 3).tileRow], [6, 5], 'not pulled back to its seat');
+  assert.equal(os.shownMapId, 'm2');
+  assert.equal(os.player!.mapId, 'm2');
+  os.setShownMap('main');
+  assert.equal(os.seats.get('b')!.assigned, true, 'its seat is still its own');
+});
+
+test('a reconnect naming the same seat leaves an agent on the map it walked to', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  park(ch(os, 1), 'm2', 6, 5);
+  os.syncAgent(1, 0, 0, 'a');
+  assert.equal(ch(os, 1).mapId, 'm2');
+  assert.deepEqual([ch(os, 1).tileCol, ch(os, 1).tileRow], [6, 5]);
+});
+
+test('rebuilding one map reseats only the characters of that map', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.addAgent(2, undefined, undefined, 'g', true);
+
+  // The Garden loses its chair and gains another.
+  os.rebuildMap('m2', layoutWith({ k: [5, 5] }));
+
+  assert.equal(ch(os, 1).seatId, 'a');
+  assert.equal(ch(os, 2).seatId, 'k');
+  assert.equal(ch(os, 2).mapId, 'm2');
+});
+
+test('a grid that grows left shifts only the characters of that map', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, undefined, true);
+  os.addAgent(2, undefined, undefined, undefined, true);
+  os.addAgent(3, undefined, undefined, undefined, true);
+  os.addAgent(4, undefined, undefined, undefined, true); // seatless on main
+  park(ch(os, 4), 'main', 6, 5);
+  const gardenCol = ch(os, 3).tileCol;
+
+  os.rebuildMap('main', layoutWith({ a: [3, 2], b: [5, 2] }, 10, 7), { col: 1, row: 0 });
+
+  assert.equal(ch(os, 4).tileCol, 7);
+  assert.equal(ch(os, 3).tileCol, gardenCol);
+});
+
+test('a deleted map sends its characters to the main map', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.addAgent(2, undefined, undefined, 'g', true); // seated in the Garden
+  os.addAgent(3, undefined, undefined, 'b', true);
+  park(ch(os, 3), 'm2', 6, 5); // visiting the Garden, seat on main
+  os.spawnPlayer('echo');
+  park(os.player!, 'm2', 1, 5);
+  os.setShownMap('m2');
+  os.selectedAgentId = 2;
+
+  os.setExtraMaps([]);
+
+  assert.equal(os.shownMapId, 'main');
+  assert.deepEqual(os.getMaps(), [{ id: 'main', name: 'Office' }]);
+  assert.equal(os.player!.mapId, 'main');
+  assert.ok(isWalkable(os.player!.tileCol, os.player!.tileRow, os.tileMap, os.blockedTiles));
+  assert.equal(ch(os, 2).mapId, 'main');
+  assert.equal(ch(os, 2).seatId, null, 'main has no free seat left');
+  assert.ok(isWalkable(ch(os, 2).tileCol, ch(os, 2).tileRow, os.tileMap, os.blockedTiles));
+  assert.equal(ch(os, 3).mapId, 'main');
+  assert.equal(ch(os, 3).seatId, 'b');
+  assert.deepEqual([ch(os, 3).tileCol, ch(os, 3).tileRow], [4, 2], 'back on its seat');
+  assert.equal(ch(os, 1).seatId, 'a');
+});
+
+test("a deleted map's seat is given up by an agent standing elsewhere", () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'g', true);
+  park(ch(os, 1), 'main', 6, 5);
+  os.setExtraMaps([]);
+  assert.equal(ch(os, 1).mapId, 'main');
+  assert.equal(ch(os, 1).seatId, null);
+  assert.deepEqual([ch(os, 1).tileCol, ch(os, 1).tileRow], [6, 5]);
+});
+
+test('the saved seats are the same whatever map is shown', () => {
+  const os = office();
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.addAgent(2, undefined, undefined, 'g', true);
+  const onMain = os.getPersistableSeats();
+  os.setShownMap('m2');
+  assert.deepEqual(os.getPersistableSeats(), onMain);
+});
+
+test('the Player appears on the main map whatever map is shown', () => {
+  const os = office();
+  os.setShownMap('m2');
+  os.spawnPlayer('echo');
+  assert.equal(os.player!.mapId, 'main');
+  assert.equal(os.getCharacters().includes(os.player!), false);
+  assert.equal(os.isPlayerAt(os.player!.x, os.player!.y - 4), false);
+  os.setShownMap('main');
+  assert.equal(os.getCharacters().includes(os.player!), true);
+});
+
+test('each map keeps its own pets out of the other', () => {
+  const os = office();
+  assert.deepEqual(os.pets, []);
+  os.setShownMap('m2');
+  assert.deepEqual(os.pets, []);
+  assert.deepEqual(os.getLayouts().get('main')!.pets, []);
+});

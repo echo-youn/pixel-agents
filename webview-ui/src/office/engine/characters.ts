@@ -1,3 +1,4 @@
+import { MAIN_MAP_ID } from '../../../../core/src/constants.js';
 import {
   DEFAULT_MAX_CONTEXT_TOKENS,
   HELPER_FOLLOW_RADIUS_TILES,
@@ -61,6 +62,7 @@ export function createCharacter(
   const center = tileCenter(col, row);
   return {
     id,
+    mapId: MAIN_MAP_ID,
     state: CharacterState.TYPE,
     dir: seat ? seat.facingDir : Direction.DOWN,
     x: center.x,

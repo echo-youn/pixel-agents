@@ -150,7 +150,8 @@ export function ToolOverlay({
     <>
       {allIds.map((id) => {
         const ch = officeState.characters.get(id);
-        if (!ch) return null;
+        // Labels and bubbles only for the characters of the shown map.
+        if (!ch || ch.mapId !== officeState.shownMapId) return null;
 
         const isSelected = selectedId === id;
         const isHovered = hoveredId === id;

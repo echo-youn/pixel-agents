@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { MAIN_MAP_ID } from '../../../core/src/constants.js';
 import type { Directory, HooksConsentRequest } from '../../../core/src/messages.js';
 import { handleCastMessage } from '../characters/castMessages.js';
 import { castStore } from '../characters/castStore.js';
@@ -406,7 +407,7 @@ export function useExtensionMessages(
         const rawLayout = msg.layout as OfficeLayout | null;
         const layout = rawLayout && rawLayout.version === 1 ? migrateLayoutColors(rawLayout) : null;
         if (layout) {
-          os.rebuildFromLayout(layout);
+          os.rebuildMap(MAIN_MAP_ID, layout);
           onLayoutLoaded?.(layout);
         } else {
           // Default layout — snapshot whatever OfficeState built

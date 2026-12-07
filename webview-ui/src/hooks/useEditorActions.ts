@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { MAIN_MAP_ID } from '../../../core/src/constants.js';
 import type { ColorValue } from '../components/ui/types.js';
 import {
   CARPET_DEFAULT_ACCENT_COLOR,
@@ -166,7 +167,7 @@ export function useEditorActions(
       }
       editorState.isDirty = true;
       setIsDirty(true);
-      os.rebuildFromLayout(newLayout);
+      os.rebuildMap(MAIN_MAP_ID, newLayout);
       saveLayout(newLayout);
       bumpTick();
     },
@@ -463,7 +464,7 @@ export function useEditorActions(
     const os = getOfficeState();
     // Push current layout to redo stack before restoring
     editorState.pushRedo(os.getLayout());
-    os.rebuildFromLayout(prev);
+    os.rebuildMap(MAIN_MAP_ID, prev);
     saveLayout(prev);
     editorState.isDirty = true;
     setIsDirty(true);
@@ -477,7 +478,7 @@ export function useEditorActions(
     const os = getOfficeState();
     // Push current layout to undo stack before restoring
     editorState.pushUndo(os.getLayout());
-    os.rebuildFromLayout(next);
+    os.rebuildMap(MAIN_MAP_ID, next);
     saveLayout(next);
     editorState.isDirty = true;
     setIsDirty(true);
@@ -616,7 +617,7 @@ export function useEditorActions(
           // Floor and wall tools grow the grid when they hit the ghost border;
           // rebuild from the expanded layout first, shifting characters along.
           const expansion = maybeExpand(layout, col, row);
-          if (expansion) os.rebuildFromLayout(expansion.layout, expansion.shift);
+          if (expansion) os.rebuildMap(MAIN_MAP_ID, expansion.layout, expansion.shift);
           const base = expansion?.layout ?? layout;
           const c = expansion?.col ?? col;
           const r = expansion?.row ?? row;

@@ -169,9 +169,9 @@ test('a layout edit under the player relocates it to a walkable tile', () => {
   os.setHeldDirection(Direction.RIGHT);
   run(os, 0.1); // mid-step when the layout changes
   os.setHeldDirection(null);
-  os.rebuildFromLayout(layout);
+  os.rebuildMap('main', layout);
   layout.tiles[1 * layout.cols + 2] = TileType.WALL;
-  os.rebuildFromLayout(layout);
+  os.rebuildMap('main', layout);
   assert.ok(isWalkable(player.tileCol, player.tileRow, os.tileMap, os.blockedTiles));
   assert.equal(player.x, player.tileCol * TILE_SIZE + TILE_SIZE / 2);
   assert.equal(player.y, player.tileRow * TILE_SIZE + TILE_SIZE / 2);
@@ -180,7 +180,7 @@ test('a layout edit under the player relocates it to a walkable tile', () => {
 
 test('a grid that grows left and up moves the player with the office', () => {
   const { os, player } = office();
-  os.rebuildFromLayout(floorLayout(10, 8), { col: 1, row: 1 });
+  os.rebuildMap('main', floorLayout(10, 8), { col: 1, row: 1 });
   assert.deepEqual([player.tileCol, player.tileRow], [2, 2]);
   assert.equal(player.x, 2 * TILE_SIZE + TILE_SIZE / 2);
   assert.equal(player.y, 2 * TILE_SIZE + TILE_SIZE / 2);
@@ -199,7 +199,7 @@ test('a layout that loses every walkable tile leaves the player where it is, wit
   const { os, player } = office();
   const layout = floorLayout();
   layout.tiles.fill(TileType.VOID);
-  assert.doesNotThrow(() => os.rebuildFromLayout(layout));
+  assert.doesNotThrow(() => os.rebuildMap('main', layout));
   os.setHeldDirection(Direction.RIGHT);
   assert.doesNotThrow(() => run(os, 0.5));
   assert.deepEqual([player.tileCol, player.tileRow], [1, 1]);
