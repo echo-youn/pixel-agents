@@ -154,7 +154,9 @@ Use **Settings → Add Asset Directory** to load external characters, pets, and 
 
 ### Directories
 
-A Directory is a folder you launch agents into. Click **+** to open the drawer, then **+ Directory** to add one: a name, a path (suggested from your past Claude Code sessions), and optionally the Areas its agents should sit in and the characters they wear by default. The pencil on a row you added edits or deletes it; on a phone, long-press the row.
+A Directory is a folder you launch agents into. Click **+** to open the drawer, then **+ Directory** to add one: a name, a path (suggested from your past Claude Code sessions), and optionally the Areas its agents should sit in, a waiting area, and the characters they wear by default. The pencil on a row you added edits or deletes it; on a phone, long-press the row.
+
+**Waiting area.** Pick one Area under **Waiting area** and the Directory's agents show you when they are done: an agent whose turn ends gets up at once, walks to that Area and wanders inside it until its next turn sends it back to its seat. Paint the Area first (**Layout → Areas**); the choices are the Areas of the map on screen. Press the selected Area again to clear it — the Directory's agents then wander the whole office as before.
 
 Your workspace folders (VS Code) or the directory the CLI started in (standalone) are listed too once you turn on **Settings → Show Workspace Folders** or **Show Start Directory**.
 
