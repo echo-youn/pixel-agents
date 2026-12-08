@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 
 import { namespaceE2EPath } from '../run-config';
+import { e2eOfficeLayout } from './layout-seed';
 import { applyMockHomeEnv } from './mock-claude';
 
 const REPO_ROOT = path.join(__dirname, '../..');
@@ -43,7 +44,8 @@ export interface LaunchOptions {
   workspaceFolders?: string[];
   /** Pre-seed `~/.pixel-agents/config.json` (written before the server reads it). */
   seedConfig?: unknown;
-  /** Pre-seed `~/.pixel-agents/layout.json` (written before the panel loads). */
+  /** Pre-seed `~/.pixel-agents/layout.json` (written before the panel loads).
+   *  Default: the suite's fixed office (`e2eOfficeLayout`). */
   seedLayout?: unknown;
   /**
    * Pre-seed `~/.claude/settings.json` (written before the extension activates).
@@ -104,9 +106,10 @@ export async function launchVSCode(
     hooksConsent: { claude: 'granted' },
   };
   fs.writeFileSync(path.join(paDir, 'config.json'), JSON.stringify(seedConfig, null, 2));
-  if (opts.seedLayout !== undefined) {
-    fs.writeFileSync(path.join(paDir, 'layout.json'), JSON.stringify(opts.seedLayout, null, 2));
-  }
+  fs.writeFileSync(
+    path.join(paDir, 'layout.json'),
+    JSON.stringify(opts.seedLayout ?? e2eOfficeLayout(), null, 2),
+  );
   if (opts.seedClaudeSettings !== undefined) {
     const claudeHomeDir = path.join(tmpHome, '.claude');
     fs.mkdirSync(claudeHomeDir, { recursive: true });

@@ -1,0 +1,14 @@
+{
+  "id": "STREET_WINDOW",
+  "name": "Building Window",
+  "category": "wall",
+  "type": "asset",
+  "file": "STREET_WINDOW.png",
+  "width": 16,
+  "height": 32,
+  "footprintW": 1,
+  "footprintH": 2,
+  "canPlaceOnWalls": true,
+  "canPlaceOnSurfaces": false,
+  "backgroundTiles": 0
+}

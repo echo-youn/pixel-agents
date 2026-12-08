@@ -1,0 +1,14 @@
+{
+  "id": "STREET_TREE",
+  "name": "Street Tree",
+  "category": "decor",
+  "type": "asset",
+  "file": "STREET_TREE.png",
+  "width": 32,
+  "height": 48,
+  "footprintW": 2,
+  "footprintH": 3,
+  "canPlaceOnWalls": false,
+  "canPlaceOnSurfaces": false,
+  "backgroundTiles": 2
+}

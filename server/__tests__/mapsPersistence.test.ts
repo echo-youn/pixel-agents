@@ -10,6 +10,7 @@ import {
   mapsLoadedMessage,
   parseMapsFile,
   readMaps,
+  seedDefaultMaps,
   watchMaps,
 } from '../src/mapsPersistence.js';
 
@@ -52,6 +53,52 @@ describe('mapsPersistence', () => {
   it('has no extra maps when nothing is saved', () => {
     expect(readMaps()).toEqual({ version: 1, maps: [] });
     expect(mapsLoadedMessage()).toEqual({ type: 'mapsLoaded', maps: [] });
+  });
+
+  describe('seedDefaultMaps', () => {
+    let assetsRoot: string;
+    const bundled = { version: 1, maps: [{ id: 'street', name: 'Street', layout: layout() }] };
+    const writeBundled = (text: string) => {
+      fs.mkdirSync(path.join(assetsRoot, 'assets'), { recursive: true });
+      fs.writeFileSync(path.join(assetsRoot, 'assets', 'default-maps.json'), text);
+    };
+
+    beforeEach(() => {
+      assetsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pxl-assets-'));
+    });
+    afterEach(() => fs.rmSync(assetsRoot, { recursive: true, force: true }));
+
+    it('gives a first run the bundled maps', () => {
+      writeBundled(JSON.stringify(bundled));
+      expect(seedDefaultMaps(assetsRoot)).toBe(true);
+      expect(readMaps()).toEqual(bundled);
+    });
+
+    it('leaves an office with a saved main map alone', () => {
+      writeBundled(JSON.stringify(bundled));
+      fs.mkdirSync(path.dirname(mapsFile()), { recursive: true });
+      fs.writeFileSync(path.join(path.dirname(mapsFile()), 'layout.json'), '{}');
+      expect(seedDefaultMaps(assetsRoot)).toBe(false);
+      expect(fs.existsSync(mapsFile())).toBe(false);
+    });
+
+    it('never brings back maps the user deleted', () => {
+      writeBundled(JSON.stringify(bundled));
+      seedDefaultMaps(assetsRoot);
+      handle({ type: 'removeMap', id: 'street' });
+      expect(seedDefaultMaps(assetsRoot)).toBe(false);
+      expect(readMaps().maps).toEqual([]);
+    });
+
+    it.each([
+      ['no bundled file', null],
+      ['a bundled file that is not JSON', '{'],
+      ['a bundled file that is not a maps file', '{"version":2,"maps":[]}'],
+    ])('writes nothing with %s', (_label, text) => {
+      if (text !== null) writeBundled(text);
+      expect(seedDefaultMaps(assetsRoot)).toBe(false);
+      expect(fs.existsSync(mapsFile())).toBe(false);
+    });
   });
 
   it('saves a new map and broadcasts the list to every office', () => {

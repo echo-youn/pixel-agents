@@ -62,6 +62,7 @@ import {
 import {
   handleMapsClientMessage,
   mapsLoadedMessage,
+  seedDefaultMaps,
   watchMaps,
 } from '../../server/src/mapsPersistence.js';
 import { getPaletteCount } from '../../server/src/paletteAssigner.js';
@@ -947,6 +948,9 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
             // Load bundled default layout
             this.defaultLayout = loadDefaultLayout(assetsRoot);
+            // A first run starts with the bundled maps too. Before sendLayout: it writes
+            // layout.json, after which the office no longer counts as a first run.
+            seedDefaultMaps(assetsRoot);
 
             // Character sprites from external directories (the built-in cast is the profiles)
             const charSprites = await this.loadExternalCharacterSprites();

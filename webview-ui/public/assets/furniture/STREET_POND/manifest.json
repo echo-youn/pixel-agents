@@ -1,0 +1,14 @@
+{
+  "id": "STREET_POND",
+  "name": "Pond",
+  "category": "decor",
+  "type": "asset",
+  "file": "STREET_POND.png",
+  "width": 64,
+  "height": 48,
+  "footprintW": 4,
+  "footprintH": 3,
+  "canPlaceOnWalls": false,
+  "canPlaceOnSurfaces": false,
+  "backgroundTiles": 0
+}

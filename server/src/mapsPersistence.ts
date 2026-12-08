@@ -5,14 +5,16 @@ import * as path from 'path';
 import { MAIN_MAP_ID, MAP_NAME_MAX_LENGTH, MAX_MAPS } from '../../core/src/constants.js';
 import { isRecord } from '../../core/src/isRecord.js';
 import type { MapsLoaded } from '../../core/src/messages.js';
-import { MAPS_FILE_NAME, PIXEL_AGENTS_DIR } from './constants.js';
+import { DEFAULT_MAPS_FILE_NAME, MAPS_FILE_NAME, PIXEL_AGENTS_DIR } from './constants.js';
 import { type JsonFileWatcher, watchJsonFile, writeJsonAtomic } from './jsonFileWatcher.js';
+import { layoutFileExists } from './layoutPersistence.js';
 
 /**
  * ~/.pixel-agents/maps.json: the maps beside the main one, shared by both surfaces. The
  * main map stays layout.json (layoutPersistence.ts), so an office saved before maps reads
  * as it always did; this file adds the others and, optionally, the main map's name.
- * Absent means no extra maps.
+ * Absent means no extra maps — except on a first run, which starts with the bundled ones
+ * (seedDefaultMaps).
  *
  * This module is the one owner of the file for both surfaces: it validates and persists
  * saves, answers the client messages, and watches the file for changes another process
@@ -104,6 +106,41 @@ function readMapsFile(): MapsFile | null {
 /** The saved maps; no extra maps when the file is absent or cannot be used. */
 export function readMaps(): MapsFile {
   return readMapsFile() ?? { version: 1, maps: [] };
+}
+
+/**
+ * Start a first run with the bundled maps: copies `<assetsRoot>/assets/default-maps.json`
+ * to maps.json when this machine has neither a layout.json nor a maps.json. The bundled
+ * default layout's portals lead to those maps, so the two are only ever handed out together:
+ * an office that already has a main map of its own, or a maps.json (even an empty one, left
+ * by deleting every map), is never given them.
+ *
+ * Call it at startup before anything writes layout.json (VS Code's loadLayout writes the
+ * default layout on first load).
+ *
+ * @param assetsRoot The directory holding `assets/` (dist/ in a build).
+ * @returns Whether maps.json was written.
+ */
+export function seedDefaultMaps(assetsRoot: string): boolean {
+  const filePath = mapsFilePath();
+  try {
+    if (layoutFileExists() || fs.existsSync(filePath)) return false;
+    const bundledPath = path.join(assetsRoot, 'assets', DEFAULT_MAPS_FILE_NAME);
+    if (!fs.existsSync(bundledPath)) return false;
+    const bundled = parseMapsFile(JSON.parse(fs.readFileSync(bundledPath, 'utf-8')));
+    if (!bundled) {
+      console.warn('[Pixel Agents] Ignoring malformed bundled default maps');
+      return false;
+    }
+    writeJsonAtomic(filePath, bundled);
+    console.log(
+      `[Pixel Agents] First run: wrote ${bundled.maps.length} bundled map(s) to maps.json`,
+    );
+    return true;
+  } catch (err) {
+    console.error('[Pixel Agents] Failed to seed the default maps:', err);
+    return false;
+  }
 }
 
 /** The saved maps as the protocol message, built only here so every path sends the same shape. */

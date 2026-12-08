@@ -22,10 +22,12 @@
 
 Pixel Agents turns the AI coding agents running in your terminals into animated pixel-art characters working in a tiny office. They walk to their desks, sit down, type when they're editing files, read when they're searching, and flag you visually when they're stuck waiting for input. The office is also where you run them: launch an agent into a project, pick its character, and see how much context it has left.
 
-It ships in two forms from the same codebase:
+> **This repository is distributed as source.** Clone it, build it, run it: see [Getting Started](#getting-started). The `pixel-agents` npm package and the Marketplace extension are the upstream project's releases and do not contain this repository's office, maps, or Claude Code skills. A usage guide in Korean is at [docs/usage.ko.md](docs/usage.ko.md).
 
-- **Standalone CLI** — `npx pixel-agents` starts a local server and serves the same office as a browser app, useful for tmux, remote, and non-VS Code workflows.
-- **VS Code extension** — [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=pablodelucca.pixel-agents) and [Open VSX](https://open-vsx.org/extension/pablodelucca/pixel-agents). Agents launch into VS Code terminals; characters render in the panel area.
+It runs in two forms from the same codebase:
+
+- **Standalone CLI** — `node dist/cli.js` starts a local server and serves the office as a browser app, useful for tmux, remote, and non-VS Code workflows.
+- **VS Code extension** — agents launch into VS Code terminals; characters render in the panel area.
 
 Claude Code is supported today; Codex, Gemini, Cursor, and others are on the roadmap. Want to add support for your favourite CLI? Join our [Discord](https://discord.gg/Yk7jXebv9H) and let us know!
 
@@ -51,16 +53,33 @@ Claude Code is supported today; Codex, Gemini, Cursor, and others are on the roa
 
 - [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) installed and configured
 - **VS Code extension:** VS Code 1.105.0 or later
-- **Standalone CLI:** Node.js 20 or later
+- **Building and the standalone CLI:** Node.js 20.19+, 22.13+ or 24+ (what the build tools require)
 - Windows, Linux, or macOS
 
 ## Getting Started
 
-The VS Code extension and the standalone CLI can run side by side: both share the office layout but keep separate agents and settings.
+### Build from source
+
+```bash
+git clone https://github.com/echo-youn/pixel-agents.git
+cd pixel-agents
+npm install
+npm run build
+```
+
+The build leaves the standalone CLI at `dist/cli.js`. To update later: `git pull`, `npm install`, `npm run build`, then restart the server. Your office, characters and settings live in `~/.pixel-agents/` and are not touched by an update.
+
+Using Claude Code? Open it in the cloned folder and type `/pixel-agents-tutorial`: it walks you through the build, the first launch and the office, one step at a time (see [Claude Code skills](#claude-code-skills)).
+
+### The office you start in
+
+A first run starts in the bundled office: a main office of several rooms with named Areas, and a second map, **Street**, linked to it by portals. The server writes the bundled maps to `~/.pixel-agents/maps.json` only on a machine that has no saved office yet; an office you already have is never replaced.
 
 ### VS Code extension
 
-1. Install Pixel Agents from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=pablodelucca.pixel-agents) or [Open VSX](https://open-vsx.org/extension/pablodelucca/pixel-agents).
+The VS Code extension and the standalone CLI can run side by side: both share the office layout but keep separate agents and settings.
+
+1. Open the cloned folder in VS Code and press **F5** to start an Extension Development Host with the extension loaded. (The [Marketplace](https://marketplace.visualstudio.com/items?itemName=pablodelucca.pixel-agents) and [Open VSX](https://open-vsx.org/extension/pablodelucca/pixel-agents) extension is the upstream release, without this repository's office.)
 2. Open the **Pixel Agents** panel beside the terminal.
 3. Click **+** (bottom left) to open its drawer of **Directories**, then click one to launch Claude Code in it. The drawer is empty at first: turn on **Settings → Show Workspace Folders**, or add a folder with **+ Directory** (see [Directories](#directories) below).
 
@@ -70,26 +89,21 @@ Pixel Agents also detects Claude sessions started outside the extension. Turn on
 
 ### Standalone CLI
 
-Run Pixel Agents from anywhere:
+After the build, start the server from the cloned folder:
 
 ```bash
-npx pixel-agents
+node dist/cli.js
 ```
 
-The CLI prints a local URL. Click **+** to open the drawer of Directories: add one with **+ Directory**, or turn on **Settings → Show Start Directory** to list the folder you started in. Pick a Directory to launch Claude Code in the browser's embedded terminal (on a phone, tap the **+** card). Sessions started in your own terminal show up too. To install globally:
-
-```bash
-npm install --global pixel-agents
-pixel-agents
-```
+The CLI prints a local URL. Click **+** to open the drawer of Directories: add one with **+ Directory**, or turn on **Settings → Show Start Directory** to list the folder you started in. Pick a Directory to launch Claude Code in the browser's embedded terminal (on a phone, tap the **+** card). Sessions started in your own terminal show up too.
 
 Use a fixed address or port when needed:
 
 ```bash
-pixel-agents --port 3100
-pixel-agents --host 127.0.0.1 --port 3100
-pixel-agents --no-terminal
-pixel-agents --help
+node dist/cli.js --port 3100
+node dist/cli.js --host 127.0.0.1 --port 3100
+node dist/cli.js --no-terminal
+node dist/cli.js --help
 ```
 
 The printed URL carries a `?token=`. Without it you can watch the office in a sort of read-only mode: no agents can be launched, terminals are not shown, and layout and settings cannot be edited. The token is kept in `~/.pixel-agents/standalone-token`, so a bookmark keeps working if you also fix `--port`. Treat the URL as a secret: whoever holds it can do all of the above.
@@ -100,7 +114,7 @@ The printed URL carries a `?token=`. Without it you can watch the office in a so
 2. Start the server on a fixed port, allowing the computer's tailnet name:
 
    ```bash
-   pixel-agents --port 3100 --allowed-host my-computer.my-tailnet.ts.net
+   node dist/cli.js --port 3100 --allowed-host my-computer.my-tailnet.ts.net
    ```
 
 3. Serve it to your tailnet over HTTPS:
@@ -118,6 +132,21 @@ Only devices on your tailnet can reach it.
 ### Layout
 
 Click **Layout** to edit the office: paint floors, walls and carpets, place and recolour furniture, add pets you can click on, and paint named **Areas** that a Directory's agents prefer to sit in. Layouts can be exported and imported as JSON.
+
+### Claude Code skills
+
+The repository carries two [Claude Code](https://docs.anthropic.com/en/docs/claude-code) skills under `.claude/skills/`. Open Claude Code in the cloned folder to use them:
+
+- **`/pixel-agents-tutorial`** — onboarding: build, first launch, launching an agent, walking between maps, and where everything is.
+- **`/office-design`** — design the office by asking: "add a meeting room next to the lobby", "make a second floor and link it with a portal", "give this project its own Area". Claude reads the office as a text grid, agrees on a sketch with you, backs up `layout.json` and `maps.json`, edits them through `.claude/skills/office-design/scripts/office-map.mjs`, and validates the result. Reload the browser tab afterwards to see a change to the main map.
+
+The script also works on its own, for a quick look at the office from a terminal:
+
+```bash
+node .claude/skills/office-design/scripts/office-map.mjs maps       # every map, its Areas and portals
+node .claude/skills/office-design/scripts/office-map.mjs show       # the main map as text
+node .claude/skills/office-design/scripts/office-map.mjs validate   # check both files
+```
 
 ### Office assets
 
@@ -158,11 +187,11 @@ Pixel Agents does not modify Claude Code. Its hook configuration and persistent 
 
 ## Development
 
-To build from source, run the tests, or add support for another agent CLI, see [CONTRIBUTING.md](CONTRIBUTING.md). It covers setup, the project structure, how an event reaches the office, the asset format, and the hosted test reports. The end-to-end suite is described in [e2e/README.md](e2e/README.md).
+To run the tests or add support for another agent CLI, see [CONTRIBUTING.md](CONTRIBUTING.md). It covers setup, the project structure, how an event reaches the office, the asset format, and the hosted test reports. The end-to-end suite is described in [e2e/README.md](e2e/README.md).
 
 ## Troubleshooting
 
-- **Standalone will not start:** verify Node.js 20+, omit `--port` to choose a free port, or select another fixed port.
+- **Standalone will not start:** verify the Node.js version above, omit `--port` to choose a free port, or select another fixed port.
 - **An agent is missing:** confirm **Settings → Instant Detection (Hooks)** is on and that the session belongs to the current workspace. Enable **Watch All Sessions** if needed.
 - **The UI looks disconnected:** open **Settings → Debug View** to inspect the server connection, transcript path, and latest agent data.
 - **Extension and standalone are both running:** this is supported. Current versions create separate files under `~/.pixel-agents/servers/`; stopping one does not remove the other.

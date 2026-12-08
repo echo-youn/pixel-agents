@@ -7,6 +7,7 @@ import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 
 import { type HookServerConfig, waitForHookServer } from './hooks';
+import { e2eOfficeLayout } from './layout-seed';
 
 const REPO_ROOT = path.join(__dirname, '../..');
 const STANDALONE_CLI = path.resolve(REPO_ROOT, 'dist', 'cli.js');
@@ -63,7 +64,9 @@ export interface LaunchStandaloneOptions {
    *  viewport renders the mobile shell instead. */
   viewport?: { width: number; height: number };
   /** Pre-seed `~/.pixel-agents/layout.json` before the host starts (see
-   *  helpers/layout-seed.ts — it must carry a high layoutRevision). */
+   *  helpers/layout-seed.ts — it must carry a high layoutRevision). Default:
+   *  the suite's fixed office (`e2eOfficeLayout`), unless the HOME is shared
+   *  and already has a layout. */
   seedLayout?: unknown;
   /** Pre-seed `~/.pixel-agents/maps.json` (the maps beside the main one)
    *  before the host starts; see helpers/layout-seed.ts `buildSeedMaps`. */
@@ -319,10 +322,10 @@ export async function launchStandalone(
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     fs.writeFileSync(configPath, JSON.stringify(seeded, null, 2));
   }
-  if (options.seedLayout !== undefined) {
-    const layoutPath = path.join(tmpHome, '.pixel-agents', 'layout.json');
+  const layoutPath = path.join(tmpHome, '.pixel-agents', 'layout.json');
+  if (options.seedLayout !== undefined || !fs.existsSync(layoutPath)) {
     fs.mkdirSync(path.dirname(layoutPath), { recursive: true });
-    fs.writeFileSync(layoutPath, JSON.stringify(options.seedLayout, null, 2));
+    fs.writeFileSync(layoutPath, JSON.stringify(options.seedLayout ?? e2eOfficeLayout(), null, 2));
   }
   if (options.seedMaps !== undefined) {
     const mapsPath = path.join(tmpHome, '.pixel-agents', 'maps.json');

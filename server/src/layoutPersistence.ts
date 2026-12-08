@@ -9,6 +9,11 @@ function getLayoutFilePath(): string {
   return path.join(os.homedir(), PIXEL_AGENTS_DIR, LAYOUT_FILE_NAME);
 }
 
+/** Whether ~/.pixel-agents/layout.json exists (a main map was saved on this machine). */
+export function layoutFileExists(): boolean {
+  return fs.existsSync(getLayoutFilePath());
+}
+
 export function readLayoutFromFile(): Record<string, unknown> | null {
   const filePath = getLayoutFilePath();
   try {

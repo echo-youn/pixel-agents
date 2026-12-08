@@ -2,6 +2,15 @@
 
 Pixel art office where AI agents (Claude Code terminals today, any tool tomorrow) become animated characters. Ships as a **VS Code extension** and an **`npx pixel-agents` standalone CLI** from the same source tree.
 
+**Distributed as source**: this repository is cloned, built (`npm install`, `npm run build`) and run (`node dist/cli.js`); the npm package and Marketplace extension are upstream's and carry none of this repository's office, maps or skills. `README.md` → Getting Started and `docs/usage.ko.md` (Korean) are the user-facing instructions.
+
+**Skills** (`.claude/skills/`, committed; the rest of `.claude/` is ignored):
+
+| Skill                   | Use it when                                                                                                                 | What it holds                                                                                                                                                                                                                                                                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `office-design`         | the user wants rooms, furniture, Seats, Areas, maps or portals designed or changed, or the bundled default office refreshed | the workflow (look, sketch, back up, edit, validate, apply) and `scripts/office-map.mjs`: a dependency-free CLI (`maps`, `show`, `catalog`, `validate`, `backup`) and module of edit helpers over `~/.pixel-agents/layout.json` + `maps.json`. Its `validate` mirrors `canPlaceFurniture`; a placement rule changed there changes here too |
+| `pixel-agents-tutorial` | a newcomer asks how to install, run or start using this                                                                     | the step-by-step onboarding from a fresh clone to a working office                                                                                                                                                                                                                                                                         |
+
 `CONTEXT.md` is the canonical glossary — read it for what terms like Agent, Sub-agent, Teammate, Lead, Adopt, or Headless agent mean here, and use its vocabulary in code, comments, and docs.
 
 ## Architecture
@@ -59,7 +68,7 @@ server/                              Lifecycle runtime + Fastify HTTP/WS server
     fileStateAdapter.ts              Namespaced ~/.pixel-agents/ persistence
     configPersistence.ts             { vscode, standalone, externalAssetDirectories, hooksConsent: {providerId: granted|declined}, hooksEnabled: {providerId: boolean} }
     layoutPersistence.ts             ~/.pixel-agents/layout.json (the main map) with atomic tmp+rename
-    mapsPersistence.ts               The ONE owner of ~/.pixel-agents/maps.json (the maps beside the main one) for both surfaces: parse, save / rename / remove handling (handleMapsClientMessage), mapsLoadedMessage, watch
+    mapsPersistence.ts               The ONE owner of ~/.pixel-agents/maps.json (the maps beside the main one) for both surfaces: parse, save / rename / remove handling (handleMapsClientMessage), mapsLoadedMessage, watch, seedDefaultMaps (a first run's bundled maps)
     directories.ts                   Directories: host+user union, save/remove (incl. default characters), directoryAt(launchPath)
     terminal/                        Standalone terminals (TerminalSessions): in process (ptySessionManager.ts, the default) or, dev only, a PTY host that outlives the server (ptyHost.ts, remotePtySessions.ts, ptyHostProtocol.ts)
     usageLimits.ts                   Usage bars: last report per provider (~/.pixel-agents/usage-limits.json), merge + throttle, usageLimits/usageBridgeStatus messages (usageSnapshotMessages = both surfaces' handshake), applyUsageBridgeChoice; PRIVILEGED_BROADCAST_TYPES
@@ -447,7 +456,7 @@ Per-agent runtime data: provider reference, session key, transcript-fallback fie
   vscode-state.json        { agents, seats, cardOrder }
   standalone-state.json    { agents, seats, cardOrder }
   layout.json              OfficeLayout: the main map (shared across surfaces)
-  maps.json                { version: 1, mainName?, maps: [{ id, name, layout }] }: the maps beside the main one (absent = none)
+  maps.json                { version: 1, mainName?, maps: [{ id, name, layout }] }: the maps beside the main one (absent = none; written from the bundled `default-maps.json` on a first run)
   characters.json          CharacterProfile[] (shared across surfaces; absent = the six defaults)
   wardrobe-items.json      WardrobeItem[]: custom items saved from the pixel editor (absent = none)
   server.json              { port, pid, authToken }
@@ -579,7 +588,7 @@ Toggle via "Layout" button. Tools: SELECT (default), Floor paint, Wall paint, Po
 
 ## Asset System
 
-**Loading**: `esbuild.js` copies `webview-ui/public/assets/` → `dist/assets/`. Loader checks bundled path first, falls back to workspace root. PNG → pngjs → SpriteData (2D hex array, alpha≥2 = visible, `#RRGGBBAA` for semi-transparent). `loadDefaultLayout()` reads `assets/default-layout.json` as fallback for new workspaces.
+**Loading**: `esbuild.js` copies `webview-ui/public/assets/` → `dist/assets/`. Loader checks bundled path first, falls back to workspace root. PNG → pngjs → SpriteData (2D hex array, alpha≥2 = visible, `#RRGGBBAA` for semi-transparent). `loadDefaultLayout()` reads the highest-numbered `assets/default-layout-<N>.json` as the main map of an office with no `layout.json` (a bundled revision above the saved file's `layoutRevision` REPLACES the saved main map, so a redesign keeps the number). **The bundled default office is two files plus art**: `default-layout-1.json` (main map; its portals lead to the Street map) and `default-maps.json` (Street), with the `STREET_*` furniture they place bundled under `assets/furniture/`. `mapsPersistence.seedDefaultMaps(assetsRoot)` copies the maps to `maps.json` at startup on both surfaces, only when the machine has neither `layout.json` nor `maps.json` — an office with a main map of its own never gets maps its portals don't lead to, and an emptied `maps.json` (every map deleted) is never refilled; VS Code calls it before `sendLayout`, whose `loadLayout` writes `layout.json`. Refreshing it from a live office: the `office-design` skill → "Refreshing the bundled default office".
 
 **Catalog**: `furniture-catalog.json` with `id, name, label, category, footprint, isDesk, canPlaceOnWalls, groupId?, orientation?, state?, canPlaceOnSurfaces?, backgroundTiles?`. String-based type system. Categories: desks, chairs, storage, electronics, decor, wall, misc. Wall-placeable items use the `wall` category and appear in a dedicated "Wall" tab. Asset naming convention: `{BASE}[_{ORIENTATION}][_{STATE}]` (e.g., `MONITOR_FRONT_OFF`).
 
@@ -668,7 +677,7 @@ Run: `npm run test:webview`.
 
 **Authoring rules (normative)**: before writing a new spec, read `e2e/README.md` → "Mocking model & rules". It is the single source of truth for the process-boundary principle, the append-only transcript rule, the assert-on-visible-outcomes discipline, and the one standalone-server exception. New tests must follow that model.
 
-**Isolation**: each test gets its own `tmpHome`, workspace directory, VS Code `--user-data-dir`, and mock-log file. No state leaks between tests.
+**Isolation**: each test gets its own `tmpHome`, workspace directory, VS Code `--user-data-dir`, and mock-log file. No state leaks between tests. **Every spec starts in the suite's own office**, not the product's bundled default: both launch helpers write `e2e/fixtures/office-layout.json` (a fixed 21×22 single map, `layout-seed.ts` `e2eOfficeLayout`) as `layout.json` unless the spec seeds one, so seat, walk and "one map" assertions don't move when the default office is redesigned (and, with a `layout.json` present, no default maps are seeded).
 
 **Auto-fixtures**: `_allureLabels` (auto: true) reads `@area:<tag>` from `testInfo.tags` and applies the corresponding Allure epic.
 

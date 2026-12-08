@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+
 /**
  * Builders for seeded `~/.pixel-agents/{layout,config}.json`, passed to the
  * pixelAgents fixture via `test.use({ seedLayout, seedConfig })`. The fixture
@@ -8,6 +11,21 @@
  * or `loadLayout` resets it to the bundled default
  * (server/src/layoutPersistence.ts). SEED_LAYOUT_REVISION sits far above that.
  */
+
+/**
+ * The office every spec starts in unless it seeds its own: a fixed 21×22 single-map layout
+ * (e2e/fixtures/office-layout.json), written to `~/.pixel-agents/layout.json` by both launch
+ * helpers. The specs' seat counts, walks and "one map" assertions are written against it, so
+ * they do not move when the product's bundled default office is redesigned. With a
+ * layout.json in place the server also hands out none of the bundled default maps
+ * (server/src/mapsPersistence.ts seedDefaultMaps). Its layoutRevision (1) is the bundled
+ * default's, so `loadLayout` keeps it.
+ */
+export function e2eOfficeLayout(): unknown {
+  return JSON.parse(
+    fs.readFileSync(path.join(__dirname, '../fixtures/office-layout.json'), 'utf8'),
+  ) as unknown;
+}
 
 /** Far above the bundled default-layout revision so a seeded layout survives load. */
 export const SEED_LAYOUT_REVISION = 9999;
@@ -52,7 +70,7 @@ export interface SeedLayoutOptions {
 /**
  * Build a minimal valid OfficeLayout (version 1, all-floor, no furniture) with
  * optional carpet/area data, suitable for `test.use({ seedLayout })`. No chairs
- * means no seats — use the bundled default layout (don't seed) for seat tests.
+ * means no seats — use the suite's office (`e2eOfficeLayout`, don't seed) for seat tests.
  */
 export function buildSeedLayout(opts: SeedLayoutOptions = {}): Record<string, unknown> {
   const cols = opts.cols ?? 12;

@@ -34,7 +34,7 @@ import {
   WILDCARD_HOSTNAMES,
 } from './constants.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
-import { watchMaps } from './mapsPersistence.js';
+import { seedDefaultMaps, watchMaps } from './mapsPersistence.js';
 import {
   claudeProvider,
   copyHookScript,
@@ -291,6 +291,8 @@ async function main(): Promise<void> {
     distRoot,
     readConfig().externalAssetDirectories,
   );
+  // A first run starts with the bundled maps beside the bundled default layout.
+  seedDefaultMaps(distRoot);
   const profileCount = getCharacterProfiles().length;
   const charCount = assetCache.characters.characters.length;
   const petCount = assetCache.pets?.pets.length ?? 0;

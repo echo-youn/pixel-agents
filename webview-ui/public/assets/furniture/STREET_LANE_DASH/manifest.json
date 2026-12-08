@@ -1,0 +1,14 @@
+{
+  "id": "STREET_LANE_DASH",
+  "name": "Lane Dash",
+  "category": "misc",
+  "type": "asset",
+  "file": "STREET_LANE_DASH.png",
+  "width": 16,
+  "height": 16,
+  "footprintW": 1,
+  "footprintH": 1,
+  "canPlaceOnWalls": false,
+  "canPlaceOnSurfaces": false,
+  "backgroundTiles": 1
+}
