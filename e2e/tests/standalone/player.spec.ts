@@ -354,4 +354,106 @@ test.describe('Standalone / player and the terminal', () => {
     await page.waitForTimeout(NO_STEP_WAIT_MS);
     expect(await playerTile(page)).toEqual(start);
   });
+
+  test('a click on an agent shows its terminal and leaves the keys in the office @area:standalone', async ({
+    page,
+    standalone,
+  }) => {
+    await waitForClaudeHookSetup(standalone.tmpHome);
+    await waitForPlayer(page);
+
+    // Two agents, each pane marked by what was typed into it.
+    for (const n of [1, 2]) {
+      await arrangeNextClaudeInvocation(
+        standalone.tmpHome,
+        claudeScenario(`player click terminal ${n}`).holdOpenFor(90_000).build(),
+      );
+      await clickAddAgent(page);
+      await expect(page.getByTitle(`Agent ${n}`)).toBeVisible({ timeout: 15_000 });
+      await page.getByTitle(`Agent ${n}`).click();
+      const pane = page.locator('.xterm:visible');
+      await expect(pane).toContainText('mock claude session', { timeout: 15_000 });
+      await pane.click();
+      await page.keyboard.type(`pane-${n}-mark`);
+      await expect(pane).toContainText(`pane-${n}-mark`, { timeout: 10_000 });
+    }
+    await expect(page.locator('.xterm:visible')).toContainText('pane-2-mark');
+
+    /** Agent `id`'s tile, or null while the office shows no such character. */
+    const agentTile = (id: number) =>
+      page.evaluate((agentId) => {
+        const hooks = (window as PlayerHooksWindow).__pixelAgentsTestHooks;
+        const ch = (hooks?.getCharacters?.() ?? []).find((c) => c.id === agentId);
+        return ch ? { col: ch.tileCol, row: ch.tileRow } : null;
+      }, id);
+    const agentIds = await page.evaluate(() => {
+      const hooks = (window as PlayerHooksWindow).__pixelAgentsTestHooks;
+      return (hooks?.getCharacters?.() ?? [])
+        .filter((c) => c.id > 0)
+        .map((c) => c.id)
+        .sort((a, b) => a - b);
+    });
+    expect(agentIds.length).toBe(2);
+    const firstId = agentIds[0];
+
+    // The smallest zoom: the whole map is on screen wherever the Player stands.
+    const centre = await canvasCentre(page);
+    await page.mouse.move(centre.x, centre.y);
+    while ((await zoomLevel(page)) > 1) {
+      const before = await zoomLevel(page);
+      await page.mouse.wheel(0, WHEEL_NOTCH);
+      await expect.poll(() => zoomLevel(page)).toBe(before - 1);
+    }
+
+    // The first agent, once it stands still (it walks to its seat after the launch).
+    let seated = await agentTile(firstId);
+    await expect
+      .poll(
+        async () => {
+          const before = seated;
+          await page.waitForTimeout(1_000);
+          seated = await agentTile(firstId);
+          return (
+            seated !== null &&
+            before !== null &&
+            seated.col === before.col &&
+            seated.row === before.row
+          );
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    const box = await page.getByTestId('office-canvas').boundingBox();
+    const tileCentre = await page.evaluate(
+      ([col, row]) =>
+        (window as PlayerHooksWindow).__pixelAgentsTestHooks?.getTileCenter?.(col, row) ?? null,
+      [seated!.col, seated!.row] as const,
+    );
+    if (!box || !tileCentre) throw new Error('no canvas or no projection for the agent tile');
+    await page.mouse.click(box.x + tileCentre.x, box.y + tileCentre.y);
+
+    // Its pane shows, the camera is free, and no terminal holds the keyboard.
+    await expect.poll(() => cameraMode(page)).toBe('free');
+    await expect(page.locator('.xterm:visible')).toHaveCount(1);
+    await expect(page.locator('.xterm:visible')).toContainText('pane-1-mark');
+    await page.waitForTimeout(NO_STEP_WAIT_MS);
+    expect(
+      await page.evaluate(
+        () => document.activeElement?.classList.contains('xterm-helper-textarea') ?? false,
+      ),
+    ).toBe(false);
+
+    // The keys walk the clicked agent.
+    const visited = new Set<string>();
+    for (const code of WASD) {
+      await page.keyboard.down(code);
+      await page.waitForTimeout(NO_STEP_WAIT_MS);
+      await page.keyboard.up(code);
+      await page.waitForTimeout(400);
+      const at = (await agentTile(firstId))!;
+      visited.add(`${at.col},${at.row}`);
+    }
+    expect(visited.size).toBeGreaterThan(1);
+    await expect(page.locator('.xterm:visible')).not.toContainText('wasd');
+  });
 });

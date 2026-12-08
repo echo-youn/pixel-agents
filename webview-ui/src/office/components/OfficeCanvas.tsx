@@ -39,6 +39,9 @@ function dragMoveCursor(editorState: EditorState): string {
 interface OfficeCanvasProps {
   officeState: OfficeState;
   onClick: (agentId: number) => void;
+  /** A click selected an agent the direction keys steer: show its terminal
+   *  and leave the keyboard focus where it is. */
+  onShowTerminal?: (agentId: number) => void;
   /** The office changed its camera mode by itself (a click on an agent took it
    *  over, freeing the camera): the owner of the mode's state follows. */
   onCameraModeChange?: (mode: CameraMode) => void;
@@ -70,6 +73,7 @@ interface OfficeCanvasProps {
 export function OfficeCanvas({
   officeState,
   onClick,
+  onShowTerminal,
   onCameraModeChange,
   isEditMode,
   editorState,
@@ -693,11 +697,13 @@ export function OfficeCanvas({
         }
         // Select (a repeat click deselects) and focus the terminal — except
         // where the keys steer agents: there a click takes the agent over
-        // (freeing the camera from the Player if it followed it) and leaves
-        // the keyboard in the office. Its card still opens the terminal.
+        // (freeing the camera from the Player if it followed it), shows its
+        // terminal and leaves the keyboard in the office. Its card still
+        // focuses the terminal.
         const click = officeState.clickAgent(hitId);
         if (click.cameraModeChanged) onCameraModeChange?.(officeState.cameraMode);
-        if (click.raiseTerminal) onClick(hitId);
+        if (click.terminal === 'focus') onClick(hitId);
+        else if (click.terminal === 'show') onShowTerminal?.(hitId);
         return;
       }
 
@@ -759,7 +765,15 @@ export function OfficeCanvas({
         officeState.cameraFollowId = null;
       }
     },
-    [officeState, onClick, onCameraModeChange, screenToWorld, screenToTile, tapSelectsFirst],
+    [
+      officeState,
+      onClick,
+      onShowTerminal,
+      onCameraModeChange,
+      screenToWorld,
+      screenToTile,
+      tapSelectsFirst,
+    ],
   );
 
   const handleClick = useCallback(

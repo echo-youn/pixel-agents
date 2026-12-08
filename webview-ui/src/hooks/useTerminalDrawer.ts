@@ -45,10 +45,16 @@ export interface TerminalDrawerController {
    *  LAUNCH_ANSWER_TIMEOUT_MS answers it. Every open disarms it, whether or
    *  not it was armed, and so does the timeout (a failed spawn opens none). */
   expectLaunch: () => void;
+  /** The agent whose pane was last shown with `keepFocus`: its pane must not
+   *  take the keyboard focus while it shows. null once a pane is shown the
+   *  usual way. */
+  unfocusedAgentId: number | null;
   /** Show an agent's terminal if it has one; no-op otherwise. The office's
    *  character click routes here: standalone has no editor panel to raise, so
-   *  "focus the agent" means "open its tab", mirroring VS Code's terminalRef.show(). */
-  reveal: (agentId: number) => void;
+   *  "focus the agent" means "open its tab", mirroring VS Code's terminalRef.show().
+   *  `keepFocus`: the pane shows without taking the keyboard focus (a click
+   *  on an agent the direction keys steer). */
+  reveal: (agentId: number, opts?: { keepFocus?: boolean }) => void;
   /** Card click: open the tab AND select + follow the character, so the card
    *  and the office stay in sync. */
   select: (agentId: number) => void;
@@ -78,6 +84,7 @@ export function useTerminalDrawer({
   besidePx = 0,
 }: TerminalDrawerInputs): TerminalDrawerController {
   const [activeAgentId, setActiveAgentId] = useState<number | null>(null);
+  const [unfocusedAgentId, setUnfocusedAgentId] = useState<number | null>(null);
   const [lastOpened, setLastOpened] = useState<{ agentId: number; seq: number } | null>(null);
   const [lastLaunched, setLastLaunched] = useState<{ agentId: number; seq: number } | null>(null);
   // When the pending launch was sent (null = none): it expires, see answersLaunch.
@@ -116,6 +123,7 @@ export function useTerminalDrawer({
     if (added.length === 0) return;
     const newest = added[added.length - 1];
     setActiveAgentId(newest);
+    setUnfocusedAgentId(null);
     setIsOpen(true);
     setLastOpened((prev) => ({ agentId: newest, seq: (prev?.seq ?? 0) + 1 }));
     if (answersLaunch(launchArmedAtRef.current, Date.now())) {
@@ -125,9 +133,10 @@ export function useTerminalDrawer({
   }, [terminalAgentIds]);
 
   const reveal = useCallback(
-    (agentId: number) => {
+    (agentId: number, opts?: { keepFocus?: boolean }) => {
       if (!terminalAgentIds.includes(agentId)) return;
       setActiveAgentId(agentId);
+      setUnfocusedAgentId(opts?.keepFocus ? agentId : null);
       setIsOpen(true);
     },
     [terminalAgentIds],
@@ -136,6 +145,7 @@ export function useTerminalDrawer({
   const select = useCallback(
     (agentId: number) => {
       setActiveAgentId(agentId);
+      setUnfocusedAgentId(null);
       setIsOpen(true);
       getOfficeState().selectAndFollow(agentId);
     },
@@ -224,6 +234,7 @@ export function useTerminalDrawer({
   return {
     activeAgentId,
     shownAgentId,
+    unfocusedAgentId,
     lastOpened,
     lastLaunched,
     expectLaunch,

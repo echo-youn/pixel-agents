@@ -395,12 +395,16 @@ function App() {
   }, []);
 
   const { reveal: revealTerminal } = terminalDrawer;
-  const handleClick = useCallback(
-    (agentId: number) => {
+  // A click on an agent's character brings its terminal up. `keepFocus`: the
+  // keyboard stays in the office (the direction keys steer the clicked
+  // agent), so nothing is sent to the host — VS Code answers focusAgent by
+  // focusing its terminal panel — and the standalone pane shows unfocused.
+  const showAgentTerminal = useCallback(
+    (agentId: number, keepFocus: boolean) => {
       // If clicked agent is a sub-agent, focus the parent's terminal instead
       const os = getOfficeState();
       const focusId = os.terminalOwnerOf(agentId);
-      transport.send({ type: 'focusAgent', id: focusId });
+      if (!keepFocus) transport.send({ type: 'focusAgent', id: focusId });
       // Standalone: focusAgent is a no-op server-side (there's no editor to
       // raise a panel in), so focus is resolved here — reveal the agent's tab
       // (desktop drawer) and slide to the terminal page (mobile). A Teammate
@@ -410,11 +414,19 @@ function App() {
       const terminalId =
         leadId !== undefined && !terminalAgentIds.includes(focusId) ? leadId : focusId;
       if (terminalAgentIds.includes(terminalId)) {
-        revealTerminal(terminalId);
-        if (isMobile) showMobileTerminal();
+        revealTerminal(terminalId, { keepFocus });
+        if (isMobile && !keepFocus) showMobileTerminal();
       }
     },
     [terminalAgentIds, isMobile, revealTerminal, showMobileTerminal],
+  );
+  const handleClick = useCallback(
+    (agentId: number) => showAgentTerminal(agentId, false),
+    [showAgentTerminal],
+  );
+  const handleShowTerminal = useCallback(
+    (agentId: number) => showAgentTerminal(agentId, true),
+    [showAgentTerminal],
   );
 
   // Desktop card click. A card with a terminal pane is its tab: show that
@@ -619,6 +631,7 @@ function App() {
       <OfficeCanvas
         officeState={officeState}
         onClick={handleClick}
+        onShowTerminal={handleShowTerminal}
         onCameraModeChange={changeCameraMode}
         isEditMode={editor.isEditMode}
         editorState={editorState}
@@ -987,6 +1000,7 @@ function App() {
             <TerminalDrawer
               agentIds={terminalAgentIds}
               shownAgentId={terminalDrawer.shownAgentId}
+              unfocusedAgentId={terminalDrawer.unfocusedAgentId}
               isOpen={terminalDrawer.isOpen}
               widthPx={terminalDrawer.widthPx}
               onResizeStart={terminalDrawer.onResizeStart}

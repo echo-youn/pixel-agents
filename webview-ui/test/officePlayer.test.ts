@@ -325,7 +325,7 @@ test('player mode: a click on an agent frees the camera and selects it for the k
   assert.equal(os.cameraMode, 'free');
   assert.equal(os.selectedAgentId, 1);
   assert.equal(os.cameraFollowId, 1);
-  assert.deepEqual(click, { raiseTerminal: false, cameraModeChanged: true });
+  assert.deepEqual(click, { terminal: 'show', cameraModeChanged: true });
   // The keys now walk it.
   const agent = os.characters.get(1)!;
   teleport(agent, 4, 3);
@@ -342,12 +342,12 @@ test('player mode: a click on an agent already selected (from its card) still ta
   assert.equal(os.selectedAgentId, 1, 'not toggled off');
 });
 
-test('free mode: a click selects without raising the terminal; a second click deselects', () => {
+test('free mode: a click selects and shows the terminal unfocused; a second click deselects and leaves it', () => {
   const { os } = office();
   os.setCameraMode('free');
-  assert.deepEqual(os.clickAgent(1), { raiseTerminal: false, cameraModeChanged: false });
+  assert.deepEqual(os.clickAgent(1), { terminal: 'show', cameraModeChanged: false });
   assert.equal(os.selectedAgentId, 1);
-  os.clickAgent(1);
+  assert.deepEqual(os.clickAgent(1), { terminal: 'none', cameraModeChanged: false });
   assert.equal(os.selectedAgentId, null);
   assert.equal(os.cameraFollowId, null);
 });
@@ -355,7 +355,7 @@ test('free mode: a click selects without raising the terminal; a second click de
 test('player mode: a click on a sub-agent keeps the mode and raises its terminal', () => {
   const { os } = office();
   const subId = os.addSubagent(1, 'tool-1');
-  assert.deepEqual(os.clickAgent(subId), { raiseTerminal: true, cameraModeChanged: false });
+  assert.deepEqual(os.clickAgent(subId), { terminal: 'focus', cameraModeChanged: false });
   assert.equal(os.cameraMode, 'player');
   assert.equal(os.selectedAgentId, subId);
 });
@@ -363,9 +363,9 @@ test('player mode: a click on a sub-agent keeps the mode and raises its terminal
 test('an office without a player: a click toggles the selection and raises the terminal, as ever', () => {
   const { os } = office();
   os.removePlayer();
-  assert.deepEqual(os.clickAgent(1), { raiseTerminal: true, cameraModeChanged: false });
+  assert.deepEqual(os.clickAgent(1), { terminal: 'focus', cameraModeChanged: false });
   assert.equal(os.selectedAgentId, 1);
-  assert.deepEqual(os.clickAgent(1), { raiseTerminal: true, cameraModeChanged: false });
+  assert.deepEqual(os.clickAgent(1), { terminal: 'focus', cameraModeChanged: false });
   assert.equal(os.selectedAgentId, null);
   assert.equal(os.cameraMode, 'player', 'the stored mode is untouched');
 });

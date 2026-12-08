@@ -115,6 +115,13 @@ function ringsAround(home: Tile): (tile: Tile) => number {
   };
 }
 
+/**
+ * What a click on an agent's character asks of its terminal (`OfficeState.clickAgent`):
+ * `'focus'` shows it and gives it the keyboard, `'show'` shows it and leaves
+ * the keyboard in the office, `'none'` leaves it as it is.
+ */
+export type AgentClickTerminal = 'focus' | 'show' | 'none';
+
 export class OfficeState {
   layout: OfficeLayout;
   tileMap: TileTypeVal[][];
@@ -866,8 +873,9 @@ export class OfficeState {
   /**
    * Whether the direction keys steer the selected agent instead of the Player:
    * the camera's `free` mode, in an office that has a Player. There, a click
-   * on a character only selects it (its terminal is not raised, which would
-   * take the keyboard away). Without a Player the office is as it always was.
+   * on a character selects it and shows its terminal without focusing it
+   * (focusing would take the keyboard away). Without a Player the office is
+   * as it always was.
    */
   keysSteerAgents(): boolean {
     return this.cameraMode === 'free' && this.player !== null;
@@ -883,12 +891,15 @@ export class OfficeState {
    * - Otherwise — no Player, or a sub-agent clicked in `player` mode — the
    *   click toggles the selection and raises the terminal, as it always did.
    *
-   * @returns `raiseTerminal`: whether the caller should focus the agent's
-   *   terminal (never while the keys steer agents: it would take the
-   *   keyboard). `cameraModeChanged`: whether this click switched the mode to
-   *   `free`, for the caller to remember it.
+   * @returns `terminal`: what the caller should do with the agent's terminal.
+   *   `'focus'` raises it and gives it the keyboard. `'show'` brings its pane
+   *   up and leaves the keyboard in the office: the click selected an agent
+   *   the keys steer, and a focused terminal would take them. `'none'` leaves
+   *   the terminal alone: the click deselected a steered agent.
+   *   `cameraModeChanged`: whether this click switched the mode to `free`,
+   *   for the caller to remember it.
    */
-  clickAgent(id: number): { raiseTerminal: boolean; cameraModeChanged: boolean } {
+  clickAgent(id: number): { terminal: AgentClickTerminal; cameraModeChanged: boolean } {
     const ch = this.characters.get(id);
     const takeOver =
       this.cameraMode === 'player' && this.player !== null && ch !== undefined && !ch.isSubagent;
@@ -896,16 +907,13 @@ export class OfficeState {
       this.cameraMode = 'free';
       this.selectedAgentId = id;
       this.cameraFollowId = id;
-      return { raiseTerminal: false, cameraModeChanged: true };
+      return { terminal: 'show', cameraModeChanged: true };
     }
-    if (this.selectedAgentId === id) {
-      this.selectedAgentId = null;
-      this.cameraFollowId = null;
-    } else {
-      this.selectedAgentId = id;
-      this.cameraFollowId = id;
-    }
-    return { raiseTerminal: !this.keysSteerAgents(), cameraModeChanged: false };
+    const selects = this.selectedAgentId !== id;
+    this.selectedAgentId = selects ? id : null;
+    this.cameraFollowId = selects ? id : null;
+    const terminal = !this.keysSteerAgents() ? 'focus' : selects ? 'show' : 'none';
+    return { terminal, cameraModeChanged: false };
   }
 
   /** Whether the world point is on the Player's sprite (16×24, anchored bottom-centre, the agents' own hit box). False without a Player. */

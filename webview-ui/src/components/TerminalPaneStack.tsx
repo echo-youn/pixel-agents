@@ -15,6 +15,9 @@ interface TerminalPaneStackProps {
   paneClassName: string;
   fontSizePx?: number;
   autoFocus?: boolean;
+  /** The agent whose pane never takes the keyboard focus by itself, whatever
+   *  `autoFocus` says (useTerminalDrawer's `unfocusedAgentId`). */
+  unfocusedAgentId?: number | null;
   /** Keep every agent's pane mounted, the hidden ones too (desktop): a
    *  switch shows a pane that is already live. Off (the phone), only the
    *  shown pane exists — each hidden xterm holds its scrollback and parses
@@ -39,6 +42,7 @@ export function TerminalPaneStack({
   paneClassName,
   fontSizePx,
   autoFocus,
+  unfocusedAgentId,
   keepHidden,
   inputRef,
 }: TerminalPaneStackProps) {
@@ -78,7 +82,7 @@ export function TerminalPaneStack({
         isActive={agentId === shownAgentId}
         onStatusChange={onStatusChange}
         fontSizePx={fontSizePx}
-        autoFocus={autoFocus}
+        autoFocus={agentId === unfocusedAgentId ? false : autoFocus}
         onRegisterInput={inputRef ? registerInput : undefined}
       />
     </div>

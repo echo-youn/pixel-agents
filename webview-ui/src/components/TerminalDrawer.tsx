@@ -10,6 +10,8 @@ interface TerminalDrawerProps {
   agentIds: number[];
   /** The pane showing (useTerminalDrawer's resolution). */
   shownAgentId: number | null;
+  /** The agent whose pane shows without taking the keyboard focus (useTerminalDrawer's `unfocusedAgentId`). */
+  unfocusedAgentId: number | null;
   isOpen: boolean;
   /** Open width in px (user-resizable). Ignored while collapsed. */
   widthPx: number;
@@ -34,6 +36,7 @@ interface TerminalDrawerProps {
 export function TerminalDrawer({
   agentIds,
   shownAgentId,
+  unfocusedAgentId,
   isOpen,
   widthPx,
   onResizeStart,
@@ -82,6 +85,7 @@ export function TerminalDrawer({
             <TerminalPaneStack
               agentIds={agentIds}
               shownAgentId={shownAgentId}
+              unfocusedAgentId={unfocusedAgentId}
               onStatusChange={onStatusChange}
               paneClassName="inset-4"
               keepHidden
