@@ -607,6 +607,18 @@ Toggle via "Layout" button. Tools: SELECT (default), Floor paint, Wall paint, Po
 
 **Load order**: `characterProfilesLoaded` → `characterSpritesLoaded` → `floorTilesLoaded` → `wallTilesLoaded` → `furnitureAssetsLoaded` → `layoutLoaded`.
 
+## Wiki (`docs/wiki/`)
+
+An LLM-maintained wiki (the "LLM Wiki" pattern, https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f): what a session worked out about this project is compiled once into pages and kept current, instead of being re-derived from the code each time. Claude writes and maintains every page; the user decides what goes in.
+
+- **Sources** (read by wiki work, never edited by it): the code, `CONTEXT.md`, `docs/adr/`, `docs/design/`, `docs/research/`, approved specs under `docs/superpowers/specs/`, and anything the user hands over. A spec the user has not approved is not a source.
+- **Boundary**: this file stays the compressed reference, `CONTEXT.md` the glossary, `docs/adr/` the decisions. A page links to them and uses `CONTEXT.md`'s vocabulary; it never restates them. Pages hold what none of them does: how one flow runs end to end across files, why a non-obvious piece is the way it is, what an investigation found, comparisons.
+- **Layout**: `index.md` lists every page (link + one-line summary, by category). `log.md` is append-only, one entry per operation: `## [YYYY-MM-DD] ingest|query|lint | <title>`. Pages are flat, `<kebab-case-topic>.md`, written in Korean: title, a one-line summary, the body, links to related pages (relative markdown links), and a closing `## 출처` listing the repo paths or URLs the page was written from.
+- **Ingest** — only when the user asks for it, one source at a time: read the source, write or update its page, update every other page it touches, then `index.md` and `log.md`.
+- **Query** — before answering how or why something in this project works, and before starting a design: read `index.md`, then the pages it points to. The code changes under a page, so check a claim against the paths in its `## 출처` before relying on it. An answer is filed back as a page only when the user asks to keep it; a filed answer is logged as `query`.
+- **Lint** — when the user asks: re-check each page's claims against its `## 출처` paths as they are now; find pages that contradict each other, pages neither `index.md` nor another page links to, and source paths that no longer exist. Fix them and log the pass.
+- A change that makes a page's claim wrong fixes the page in the same change.
+
 ## Testing
 
 Three tiers, each with its own framework.
