@@ -20,6 +20,10 @@ export interface PersistedAgent {
   jsonlFile: string;
   projectDir: string;
   directoryName?: string;
+  /** The working directory a standalone server launched the agent's process
+   *  in. Absent for external agents and for records saved before it existed:
+   *  the next server resumes only the sessions that have one. */
+  launchCwd?: string;
   /** Pre-Directory spelling of `directoryName`, written by releases up to
    *  v1.4.x. Read as a fallback on restore; never written. */
   folderName?: string;

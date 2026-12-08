@@ -30,6 +30,10 @@ export interface AgentState {
   hadToolsInTurn: boolean;
   /** Directory name — the agent's origin label (only set for multi-root workspaces) */
   directoryName?: string;
+  /** The working directory this server launched the agent's process in. Only
+   *  set for agents with a terminal of this server's: what a restart resumes
+   *  the session in. */
+  launchCwd?: string;
   /** Timestamp of last JSONL data received (ms since epoch) */
   lastDataAt: number;
   /** Total JSONL lines processed for this agent */

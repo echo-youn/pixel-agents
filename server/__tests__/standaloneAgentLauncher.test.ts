@@ -7,10 +7,15 @@ import type { HookProvider } from '../../core/src/provider.js';
 import { AgentRuntime } from '../src/agentRuntime.js';
 import { AgentStateStore } from '../src/agentStateStore.js';
 import { JSONL_POLL_INTERVAL_MS } from '../src/constants.js';
+import { FileStateAdapter } from '../src/fileStateAdapter.js';
 import { claudeProvider } from '../src/providers/hook/claude/claude.js';
 import type { IPty, PtyModule, PtySpawnOptions } from '../src/terminal/ptyModule.js';
 import { PtySessionManager } from '../src/terminal/ptySessionManager.js';
-import { launchStandaloneAgent } from '../src/terminal/standaloneAgentLauncher.js';
+import {
+  endedTerminalAgents,
+  launchStandaloneAgent,
+  resumeTerminalAgents,
+} from '../src/terminal/standaloneAgentLauncher.js';
 import { sessionMarkersUnset } from '../src/terminal/terminalEnv.js';
 
 /**
@@ -370,5 +375,224 @@ describe('launchStandaloneAgent', () => {
 
     expect(runtime.jsonlPollTimers.has(id)).toBe(false);
     expect(runtime.pollingTimers.has(id)).toBe(false);
+  });
+});
+
+/**
+ * A server restart, in process: the terminals end with the server, and the
+ * next server resumes their sessions from the saved agent list. Each "server"
+ * here is a store + runtime over the same saved state (the isolated HOME).
+ */
+describe('resumeTerminalAgents', () => {
+  let tempDir: string;
+  let projectDir: string;
+  const runtimes: AgentRuntime[] = [];
+  const stores: AgentStateStore[] = [];
+
+  function provider(): HookProvider {
+    return { ...claudeProvider, getSessionDirs: () => [projectDir] };
+  }
+
+  /** One server's store and runtime over the saved state. */
+  function office(): { store: AgentStateStore; runtime: AgentRuntime } {
+    const store = new AgentStateStore();
+    store.setAdapter(new FileStateAdapter({ namespace: 'standalone' }));
+    const runtime = new AgentRuntime(store, claudeProvider);
+    stores.push(store);
+    runtimes.push(runtime);
+    return { store, runtime };
+  }
+
+  /** Launch an agent in `tempDir` and give its session a transcript. */
+  function launchWithTranscript(
+    server: { store: AgentStateStore; runtime: AgentRuntime },
+    harness: PtyHarness,
+    palette?: number,
+  ): { id: number; sessionId: string; transcript: string } {
+    const id = launchStandaloneAgent(
+      { ...server, ptyManager: harness.manager, provider: provider() },
+      { directoryPath: tempDir, palette },
+    )!;
+    const agent = server.store.get(id)!;
+    fs.writeFileSync(agent.jsonlFile, '{"type":"user"}\n');
+    return { id, sessionId: agent.sessionId, transcript: agent.jsonlFile };
+  }
+
+  /** The next server: what it reads at startup, and its resume. */
+  function restart(harness: PtyHarness): {
+    store: AgentStateStore;
+    runtime: AgentRuntime;
+    resumed: number[];
+  } {
+    const next = office();
+    const ended = endedTerminalAgents(next.store);
+    const resumed = resumeTerminalAgents(
+      { ...next, ptyManager: harness.manager, provider: provider() },
+      ended,
+    );
+    return { ...next, resumed };
+  }
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pxl-resume-test-'));
+    projectDir = path.join(tempDir, 'project-sessions');
+    fs.mkdirSync(projectDir, { recursive: true });
+    new FileStateAdapter({ namespace: 'standalone' }).saveAgents([]);
+  });
+
+  afterEach(() => {
+    for (const runtime of runtimes.splice(0)) runtime.dispose();
+    for (const store of stores.splice(0)) store.dispose();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('a session the shutdown ended is resumed by the next server under its id and character, in its directory', () => {
+    const first = office();
+    const firstPty = workingPtyManager();
+    launchWithTranscript(first, firstPty, 2);
+    const second = launchWithTranscript(first, firstPty, 3);
+
+    // The server stops, then its terminals exit.
+    first.runtime.stop();
+    for (const pty of firstPty.spawned) pty.exit(0);
+
+    const nextPty = workingPtyManager();
+    const next = restart(nextPty);
+
+    expect(next.resumed).toEqual([second.id - 1, second.id]);
+    const agent = next.store.get(second.id)!;
+    expect(agent.sessionId).toBe(second.sessionId);
+    expect(agent.jsonlFile).toBe(second.transcript);
+    expect(agent.palette).toBe(3);
+    expect(agent.isExternal).toBe(false);
+    expect(nextPty.spawnArgs[1].args).toEqual(['--resume', second.sessionId]);
+    expect(nextPty.spawnArgs[1].options.cwd).toBe(tempDir);
+    expect(nextPty.manager.has(second.id)).toBe(true);
+    // A fresh launch gets an id past the resumed ones.
+    expect(next.store.nextAgentId.current).toBe(second.id + 1);
+  });
+
+  it("a session's own SessionEnd hook, arriving while the server stops, leaves it in the saved list", () => {
+    const first = office();
+    const firstPty = workingPtyManager();
+    const launched = launchWithTranscript(first, firstPty);
+
+    first.runtime.stop();
+    first.runtime.handleHookEvent('claude', {
+      hook_event_name: 'SessionEnd',
+      session_id: launched.sessionId,
+      reason: 'other',
+    });
+    firstPty.spawned[0].exit(0);
+
+    expect(restart(workingPtyManager()).resumed).toEqual([launched.id]);
+  });
+
+  it('a session whose terminal exited before the shutdown is not resumed', () => {
+    const first = office();
+    const firstPty = workingPtyManager();
+    launchWithTranscript(first, firstPty);
+
+    firstPty.spawned[0].exit(0);
+    first.runtime.stop();
+
+    expect(restart(workingPtyManager()).resumed).toEqual([]);
+  });
+
+  it('a resumed session is in the office once: its transcript is known to the scans and a second resume does nothing', () => {
+    const first = office();
+    const firstPty = workingPtyManager();
+    const launched = launchWithTranscript(first, firstPty);
+    first.runtime.stop();
+    firstPty.spawned[0].exit(0);
+
+    const nextPty = workingPtyManager();
+    const next = office();
+    const ended = endedTerminalAgents(next.store);
+    const deps = { ...next, ptyManager: nextPty.manager, provider: provider() };
+    expect(resumeTerminalAgents(deps, ended)).toEqual([launched.id]);
+    expect(resumeTerminalAgents(deps, ended)).toEqual([]);
+
+    const withSession = [...next.store].filter(
+      ([, agent]) => agent.sessionId === launched.sessionId,
+    );
+    expect(withSession).toHaveLength(1);
+    expect(next.runtime.knownJsonlFiles.has(launched.transcript)).toBe(true);
+    expect(nextPty.spawned).toHaveLength(1);
+  });
+
+  it('a session without a transcript, or whose directory is gone, is left out', () => {
+    const first = office();
+    const firstPty = workingPtyManager();
+    const untitled = launchStandaloneAgent(
+      { ...first, ptyManager: firstPty.manager, provider: provider() },
+      { directoryPath: tempDir },
+    )!;
+    const goneDir = path.join(tempDir, 'gone');
+    fs.mkdirSync(goneDir);
+    const moved = launchStandaloneAgent(
+      { ...first, ptyManager: firstPty.manager, provider: provider() },
+      { directoryPath: goneDir },
+    )!;
+    fs.writeFileSync(first.store.get(moved)!.jsonlFile, '{"type":"user"}\n');
+    first.runtime.stop();
+    for (const pty of firstPty.spawned) pty.exit(0);
+    fs.rmSync(goneDir, { recursive: true });
+
+    const next = restart(workingPtyManager());
+    expect(next.resumed).toEqual([]);
+    expect(next.store.has(untitled)).toBe(false);
+    expect(next.store.has(moved)).toBe(false);
+  });
+
+  it('a saved external agent is restored beside the resumed session, and neither takes the other id', () => {
+    const first = office();
+    const firstPty = workingPtyManager();
+    const launched = launchWithTranscript(first, firstPty);
+    first.runtime.stop();
+    firstPty.spawned[0].exit(0);
+
+    const externalTranscript = path.join(projectDir, 'e1f2a3b4-0000-4000-8000-000000000001.jsonl');
+    fs.writeFileSync(externalTranscript, '{"type":"user"}\n');
+    const adapter = new FileStateAdapter({ namespace: 'standalone' });
+    adapter.saveAgents([
+      ...adapter.loadAgents(),
+      {
+        id: launched.id + 5,
+        sessionId: 'e1f2a3b4-0000-4000-8000-000000000001',
+        terminalName: '',
+        isExternal: true,
+        jsonlFile: externalTranscript,
+        projectDir,
+      },
+    ]);
+
+    const next = restart(workingPtyManager());
+    expect(next.resumed).toEqual([launched.id]);
+    expect(next.store.get(launched.id + 5)?.isExternal).toBe(true);
+    expect(next.store.nextAgentId.current).toBe(launched.id + 6);
+    // Both are in the list the new server saved.
+    expect(
+      adapter
+        .loadAgents()
+        .map((p) => p.id)
+        .sort((a, b) => a - b),
+    ).toEqual([launched.id, launched.id + 5]);
+  });
+
+  it('nothing is resumed when the terminal is unavailable', () => {
+    const first = office();
+    const firstPty = workingPtyManager();
+    launchWithTranscript(first, firstPty);
+    first.runtime.stop();
+    firstPty.spawned[0].exit(0);
+
+    const next = office();
+    const ended = endedTerminalAgents(next.store);
+    expect(ended).toHaveLength(1);
+    const disabled = PtySessionManager.disabled('off for this test');
+    expect(
+      resumeTerminalAgents({ ...next, ptyManager: disabled, provider: provider() }, ended),
+    ).toEqual([]);
   });
 });

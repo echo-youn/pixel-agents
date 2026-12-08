@@ -347,8 +347,14 @@ RemotePtySessions ── Unix socket ──────▶ startPtyHost()
 - `reattachTerminalAgents` rebuilds each surviving terminal's agent from the saved agent list
   before any browser connects, reading its transcript from the current end. With the PTY host,
   shutdown keeps that list: it calls `runtime.stop()` (timers and watchers only), never
-  `runtime.dispose()`, which would save an emptied list. In process it disposes, as before the
-  host: the terminals are gone, so the next server starts with no agents.
+  `runtime.dispose()`, which would save an emptied list.
+- In process the terminals end with the server, and the next server resumes their sessions.
+  Shutdown calls `runtime.stop()` before it kills the terminals, so their exits leave the agents
+  in the saved list, then saves only the agents it launched (`endedTerminalAgents`: each with
+  the `launchCwd` it ran in). At startup `resumeTerminalAgents` runs `claude --resume <session>`
+  for each, in that directory, under its old agent id, character and seat, before the scans
+  start. A session whose terminal its user ended before the shutdown, or whose transcript or
+  directory is gone, is not resumed.
 - Each spawn carries the whole env (the launcher builds it, the host lends none of its own), and a host speaking another
   `PTY_HOST_PROTOCOL` is refused: stop it (this ends its agents) and start the server again.
 - Hook events fired while no server is up are lost; an agent's status catches up on its next one.

@@ -49,7 +49,11 @@ import {
 } from './terminal/ptyHostProtocol.js';
 import { PtySessionManager } from './terminal/ptySessionManager.js';
 import { RemotePtySessions, startPtyHostProcess } from './terminal/remotePtySessions.js';
-import { reattachTerminalAgents } from './terminal/standaloneAgentLauncher.js';
+import {
+  endedTerminalAgents,
+  reattachTerminalAgents,
+  resumeTerminalAgents,
+} from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
 import { isLoopbackHost, normalizeHostname } from './wsAuth.js';
 
@@ -338,6 +342,10 @@ async function main(): Promise<void> {
     if (reattached.length > 0) {
       console.log(`[Pixel Agents] Reattached ${reattached.length} running agent(s)`);
     }
+    // In process, the last server's terminals ended with it: their sessions
+    // are resumed below, once the server is up. The list is read now, before
+    // a connecting office or a launch saves over it.
+    const endedWithLastServer = args.ptyHost ? [] : endedTerminalAgents(store);
 
     // Wire hook events: HTTP POST -> runtime -> hookEventHandler -> agents
     server.onHookEvent((providerId, event) => {
@@ -489,6 +497,26 @@ async function main(): Promise<void> {
       );
     }
 
+    // Resume the sessions the last server's shutdown ended, before the scans
+    // start: a scan must not adopt one of their transcripts as an external agent.
+    // Not beside another standalone server: the saved list is shared, and
+    // the sessions in it are the ones that server is running.
+    const otherServers = server.otherStandaloneServers();
+    if (otherServers.length > 0 && endedWithLastServer.length > 0) {
+      console.log(
+        `[Pixel Agents] Saved sessions not resumed: another standalone server is running (PID ${otherServers[0].pid})`,
+      );
+    } else {
+      const resumed = resumeTerminalAgents(
+        { store, runtime, ptyManager, provider: claudeProvider },
+        endedWithLastServer,
+        { bypassPermissions: adapter.getSetting('pixel-agents.bypassPermissions', false) },
+      );
+      if (resumed.length > 0) {
+        console.log(`[Pixel Agents] Resumed ${resumed.length} session(s) from the last run`);
+      }
+    }
+
     // Start scanning for external sessions (Claude running in user's terminal)
     const cwd = process.cwd();
     const dirs = claudeProvider.getSessionDirs?.(cwd);
@@ -519,18 +547,22 @@ async function main(): Promise<void> {
       if (shuttingDown) return;
       shuttingDown = true;
       console.log('\nShutting down...');
-      // In process: kill child terminals and wait for them (each exit closes
-      // its agent): exiting now would cancel the SIGKILL escalation and leave
-      // a child that ignores SIGHUP orphaned on a dead server. With the PTY
-      // host: just disconnect; the agents keep running.
+      // Stop, not dispose, and before the terminals go: the saved list keeps
+      // every agent, for the next server to reattach (PTY host) or to resume
+      // its session (in process), and no scanner runs while they exit.
+      runtime.stop();
+      // In process the saved list keeps only the sessions to resume: external
+      // agents are found again by the next server's scans. Read now, while
+      // every terminal agent is still in it.
+      const toResume = args.ptyHost ? null : endedTerminalAgents(store);
+      // In process: kill child terminals and wait for them: exiting now would
+      // cancel the SIGKILL escalation and leave a child that ignores SIGHUP
+      // orphaned on a dead server. With the PTY host: just disconnect; the
+      // agents keep running.
       await ptyManager.shutdown();
+      if (toResume) adapter.saveAgents(toResume);
       characterProfilesWatcher.dispose();
       mapsWatcher.dispose();
-      // With the PTY host, stop, not dispose: the saved list keeps whoever is
-      // still running, for the next server to reattach. In process, dispose:
-      // every terminal is gone, and the next server starts with no agents.
-      if (args.ptyHost) runtime.stop();
-      else runtime.dispose();
       server.stop();
       process.exit(0);
     }

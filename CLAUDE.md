@@ -730,7 +730,7 @@ The webview Vite dev server is **not** included in `npm run watch` — it has to
 
 `/loading.html` on the Vite dev server shows the loading screen alone (`loading.html` + `src/loadingPreview.tsx`, dev only, not part of the build), for editing it with hot reload.
 
-**Updating a running office without ending its agents (development only)**: `pixel-agents --pty-host` keeps the agents' terminals in a separate long-lived process (`dist/pty-host.js`, socket `~/.pixel-agents/pty-host/host.sock`, override with `--pty-host-socket`), so a server restart leaves them running and the next server reattaches them (same id, look, screen). The shipped default keeps them in process and ends them with the server. Details: `docs/design/standalone-terminal.md` → "PTY host".
+**Updating a running office without ending its agents (development only)**: `pixel-agents --pty-host` keeps the agents' terminals in a separate long-lived process (`dist/pty-host.js`, socket `~/.pixel-agents/pty-host/host.sock`, override with `--pty-host-socket`), so a server restart leaves them running and the next server reattaches them (same id, look, screen). The shipped default keeps them in process and ends them with the server; the next server resumes their sessions (`claude --resume`, `resumeTerminalAgents`: same agent id, character and seat, in the saved `launchCwd`; shutdown runs `runtime.stop()` first so the exits leave the agents in the saved list). Details: `docs/design/standalone-terminal.md` → "PTY host".
 
 **F5 in VS Code** launches the Extension Development Host with the local extension loaded.
 

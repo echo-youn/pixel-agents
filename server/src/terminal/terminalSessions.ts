@@ -74,8 +74,8 @@ export interface TerminalSessions {
    *  outlived a restart (the saved agent list says whose they are). */
   survivors(): TerminalSession[];
   /** The server is stopping. In process: kill every terminal and wait for
-   *  them (each exit closes its agent). With the PTY host: just disconnect,
-   *  leaving them running. */
+   *  them (their agents stay in the saved list, and the next server resumes
+   *  their sessions). With the PTY host: just disconnect, leaving them running. */
   shutdown(): Promise<void>;
 }
 

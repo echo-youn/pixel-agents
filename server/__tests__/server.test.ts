@@ -327,6 +327,31 @@ describe('PixelAgentsServer', () => {
     expect(registryFiles()).toHaveLength(1); // only the freshly-started server's entry remains
   });
 
+  it('lists the other live standalone servers, never itself or an embedded one', async () => {
+    fs.mkdirSync(registryDir, { recursive: true });
+    const entry = (port: number, servesSpa: boolean) => ({
+      port,
+      // Another live process: this one's parent.
+      pid: process.ppid,
+      token: 'other',
+      startedAt: Date.now(),
+      servesSpa,
+      protocol: 1,
+    });
+    fs.writeFileSync(
+      path.join(registryDir, `${process.ppid}-4001.json`),
+      JSON.stringify(entry(4001, true)),
+    );
+    fs.writeFileSync(
+      path.join(registryDir, `${process.ppid}-4002.json`),
+      JSON.stringify(entry(4002, false)),
+    );
+
+    await server.start({ embedded: true });
+
+    expect(server.otherStandaloneServers().map((e) => e.port)).toEqual([4001]);
+  });
+
   // 17. Structurally invalid live-pid entries are malformed, not reusable
   it('prunes a structurally invalid live-pid entry instead of reusing it', async () => {
     fs.mkdirSync(registryDir, { recursive: true });

@@ -30,6 +30,7 @@ export function toPersistedAgent(agent: AgentState): PersistedAgent | null {
     jsonlFile: agent.jsonlFile,
     projectDir: agent.projectDir,
     directoryName: agent.directoryName,
+    launchCwd: agent.launchCwd,
     teamName: agent.teamName,
     agentName: agent.agentName,
     isTeamLead: agent.isTeamLead,
@@ -66,6 +67,7 @@ export function restoredAgentInit(p: PersistedAgent): Omit<AgentStateInit, 'isEx
       getHookProvider()?.team,
     ),
     directoryName: p.directoryName ?? p.folderName,
+    launchCwd: p.launchCwd,
     teamName: p.teamName,
     agentName: p.agentName,
     // A named agent is a teammate; never restore it as a lead (guards against

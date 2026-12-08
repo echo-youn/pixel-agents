@@ -259,6 +259,16 @@ export class PixelAgentsServer {
    * or gets fanned out to by the hook script. Malformed/mid-write files are
    * treated the same as dead entries and removed. Returns only live entries.
    */
+  /**
+   * The other standalone servers running on this machine: live registry
+   * entries that serve the SPA, this process's own left out. They share the
+   * standalone saved state, so a server that finds one must not resume the
+   * saved sessions: the other server is still running them.
+   */
+  otherStandaloneServers(): ServerConfig[] {
+    return this.readAndPruneRegistry().filter((e) => e.servesSpa && e.pid !== process.pid);
+  }
+
   private readAndPruneRegistry(): ServerConfig[] {
     const dir = this.getRegistryDir();
     let files: string[];

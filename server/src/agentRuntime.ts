@@ -73,6 +73,9 @@ export class AgentRuntime {
   // recognized as known when a scanner rebuilds the path from the workspace folder
   // -- the two spellings differ by drive-letter case on Windows.
   readonly knownJsonlFiles = new PathSet();
+  /** Whether `stop()` ran: the server is going away, and a terminal that
+   *  exits now was ended by it, not by its user. */
+  stopped = false;
   readonly projectScanTimer = { current: null as ReturnType<typeof setInterval> | null };
   readonly activeAgentId = { current: null as number | null };
   private externalScanTimer: ReturnType<typeof setInterval> | null = null;
@@ -300,6 +303,9 @@ export class AgentRuntime {
 
   /** Route an incoming hook event to the appropriate agent. */
   handleHookEvent(providerId: string, event: Record<string, unknown>): void {
+    // Stopped: the events still arriving are the sessions' own endings, and
+    // acting on them would rewrite the saved list the next server restores.
+    if (this.stopped) return;
     this.hookEventHandler.handleEvent(providerId, event as HookEvent);
   }
 
@@ -595,10 +601,12 @@ export class AgentRuntime {
   /**
    * Stop every scanner, watcher and timer, leaving the agents (and the saved
    * list) as they are: what a server stopping for good does, so the next one
-   * restores whoever is still running. Agents whose processes end with the
-   * server were already closed by their own exits.
+   * restores whoever is still running and resumes the sessions whose
+   * terminals end with this server. Sets `stopped`: a terminal that exits
+   * from here on leaves its agent in the saved list.
    */
   stop(): void {
+    this.stopped = true;
     this.hookEventHandler.dispose();
     this.subagentWatch.dispose();
 

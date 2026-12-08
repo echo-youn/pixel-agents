@@ -17,12 +17,13 @@ import * as path from 'path';
 
 import type { HookProvider } from '../../../core/src/provider.js';
 import type { PersistedAgent } from '../../../core/src/schemas.js';
-import { restoredAgentInit } from '../agentPersistence.js';
+import { isPersistedSpawnChild, restoredAgentInit } from '../agentPersistence.js';
 import type { AgentRuntime } from '../agentRuntime.js';
 import { createAgentState } from '../agentState.js';
 import type { AgentStateStore } from '../agentStateStore.js';
 import { JSONL_POLL_INTERVAL_MS } from '../constants.js';
 import { clearContextUsage } from '../contextUsage.js';
+import { conversationLook } from '../conversations.js';
 import { directoryAt } from '../directories.js';
 import { startFileWatching } from '../fileWatcher.js';
 import { directoryNameFor, hostDirectory } from '../hostDirectory.js';
@@ -50,8 +51,10 @@ export interface LaunchStandaloneAgentOptions {
   palette?: number;
   /** Resume this past session instead of starting a new one: same session
    *  id, same transcript (read from its end), and the seat its agent sat in
-   *  when that one is free. */
-  resume?: { sessionId: string; transcript: string; seatId?: string };
+   *  when that one is free. `agentId`: the id its agent had under the last
+   *  server (a restart's resume), kept so its saved seat and card order still
+   *  name it; the launch is refused when an agent already holds that id. */
+  resume?: { sessionId: string; transcript: string; seatId?: string; agentId?: number };
   cols?: number;
   rows?: number;
 }
@@ -93,7 +96,15 @@ export function launchStandaloneAgent(
   const jsonlFile = options.resume?.transcript ?? path.join(dirs[0], `${sessionId}.jsonl`);
   const projectDir = path.dirname(jsonlFile);
 
-  const id = store.nextAgentId.current++;
+  const keptId = options.resume?.agentId;
+  if (keptId !== undefined && store.has(keptId)) {
+    console.error(`[Pixel Agents] Terminal: cannot resume -- agent id ${keptId} is taken`);
+    return null;
+  }
+  const nextIdBefore = store.nextAgentId.current;
+  const id = keptId ?? store.nextAgentId.current++;
+  // Never hand a later launch the id this one keeps.
+  if (id >= store.nextAgentId.current) store.nextAgentId.current = id + 1;
 
   // The Directory launched into, if the cwd is one: its name and its default characters.
   const directory = directoryAt(cwd, [hostDirectory()]);
@@ -112,6 +123,7 @@ export function launchStandaloneAgent(
     // it was assigned in the modal actually match. Falls back to the basename
     // for a cwd that is no Directory at all.
     directoryName: directory?.name ?? directoryNameFor(cwd),
+    launchCwd: cwd,
     providerId: provider.id,
     seatId: options.resume?.seatId,
   });
@@ -144,7 +156,7 @@ export function launchStandaloneAgent(
     });
   } catch (err) {
     // Roll the id back so a failed spawn doesn't burn an agent id.
-    store.nextAgentId.current--;
+    store.nextAgentId.current = nextIdBefore;
     console.error(`[Pixel Agents] Terminal: spawn failed: ${String(err)}`);
     return null;
   }
@@ -214,6 +226,97 @@ export function reattachTerminalAgents(deps: LaunchStandaloneAgentDeps): number[
 }
 
 /**
+ * The saved agents whose terminals ended with the last server: the ones this
+ * server launched itself (not external, not a Teammate or a spawn child,
+ * which their Lead's session brings back) and that say where they ran.
+ * Read once, before anything saves the agent list: every later save holds
+ * only the agents of the new server.
+ *
+ * @returns The records to hand `resumeTerminalAgents`, in saved order.
+ */
+export function endedTerminalAgents(store: AgentStateStore): PersistedAgent[] {
+  return store
+    .loadPersistedAgents()
+    .filter(
+      (p) =>
+        !p.isExternal &&
+        p.leadAgentId === undefined &&
+        !isPersistedSpawnChild(p) &&
+        !!p.sessionId &&
+        !!p.launchCwd,
+    );
+}
+
+/**
+ * Resume the sessions whose terminals ended with the last server: each runs
+ * `--resume` in a new terminal, in the directory it was launched in, under
+ * the agent id, character and seat it had. In process only; with the PTY host
+ * the terminals outlive the server and `reattachTerminalAgents` brings them
+ * back.
+ *
+ * Restores the saved external agents first (`restoreExternalAgents`): the
+ * first launch saves the agent list, and a list saved without them would
+ * drop them.
+ *
+ * A record is skipped, and so leaves the office, when its transcript or its
+ * directory is gone, when its session or its id is already in the office, or
+ * when the terminal is unavailable.
+ *
+ * @param ended The records `endedTerminalAgents` read at startup.
+ * @param options.bypassPermissions The host's saved permission posture, as for any launch.
+ * @returns The ids of the agents resumed.
+ */
+export function resumeTerminalAgents(
+  deps: LaunchStandaloneAgentDeps,
+  ended: PersistedAgent[],
+  options: { bypassPermissions?: boolean } = {},
+): number[] {
+  const { store, runtime, ptyManager, provider } = deps;
+  if (ended.length === 0 || !ptyManager.isAvailable()) return [];
+  // A fresh launch must never take the id of a session still to resume.
+  for (const record of ended) {
+    if (record.id >= store.nextAgentId.current) store.nextAgentId.current = record.id + 1;
+  }
+  runtime.restoreExternalAgents();
+
+  const resumed: number[] = [];
+  for (const record of ended) {
+    const sessionId = record.sessionId;
+    const cwd = record.launchCwd;
+    if (!sessionId || !cwd) continue;
+    if ([...store].some(([, agent]) => agent.sessionId === sessionId)) continue;
+    const transcript = relocatedRecord(provider, record).jsonlFile;
+    if (!fs.existsSync(transcript) || !isDirectory(cwd)) {
+      console.log(
+        `[Pixel Agents] Terminal: Agent ${record.id} - not resumed (its transcript or directory is gone)`,
+      );
+      continue;
+    }
+    const id = launchStandaloneAgent(deps, {
+      directoryPath: cwd,
+      bypassPermissions: options.bypassPermissions,
+      palette: record.palette,
+      resume: {
+        sessionId,
+        transcript,
+        seatId: conversationLook(sessionId)?.seatId,
+        agentId: record.id,
+      },
+    });
+    if (id !== null) resumed.push(id);
+  }
+  return resumed;
+}
+
+function isDirectory(dirPath: string): boolean {
+  try {
+    return fs.statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The saved record with its transcript where it really is, when that isn't
  * where the record says. Older servers saved the path under the Directory as
  * given, but the CLI files it under the symlink-resolved path, so such an
@@ -268,6 +371,9 @@ function admitTerminalAgent(
   session.onExit((exit) => {
     console.log(`[Pixel Agents] Terminal: Agent ${id} - exited (code ${exit.exitCode})`);
     store.broadcast({ type: 'terminalSessionClosed', agentId: id, exitCode: exit.exitCode });
+    // The server is stopping: it ended this terminal, and the agent stays in
+    // the saved list for the next server to resume its session.
+    if (runtime.stopped) return;
     if (store.has(id)) {
       runtime.unregisterAgent(agent.sessionId);
       runtime.closeAgent(id);
