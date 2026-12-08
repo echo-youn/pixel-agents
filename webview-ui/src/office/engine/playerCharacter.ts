@@ -1,4 +1,9 @@
-import { PLAYER_ID, WALK_FRAME_DURATION_SEC } from '../../constants.js';
+import {
+  PLAYER_ID,
+  PLAYER_WALK_SPEED_PX_PER_SEC,
+  WALK_FRAME_DURATION_SEC,
+  WALK_SPEED_PX_PER_SEC,
+} from '../../constants.js';
 import { isWalkable } from '../layout/tileMap.js';
 import type { Character, TileType } from '../types.js';
 import { CharacterState, Direction } from '../types.js';
@@ -48,6 +53,9 @@ export function createPlayer(tile: { col: number; row: number }): Character {
  * held (or nowhere to go) the Player stands idle. Holding a key therefore
  * walks tile after tile without a pause.
  *
+ * The Player walks at PLAYER_WALK_SPEED_PX_PER_SEC; an agent the keys steer
+ * keeps the agents' WALK_SPEED_PX_PER_SEC.
+ *
  * @param heldDir The direction asked for this frame, or null for none.
  * @param blockedTiles Tiles furniture stands on, chairs included ("col,row").
  */
@@ -65,7 +73,7 @@ export function updatePlayer(
       ch.frameTimer -= WALK_FRAME_DURATION_SEC;
       ch.frame = (ch.frame + 1) % 4;
     }
-    stepAlongPath(ch, dt);
+    stepAlongPath(ch, dt, ch.isPlayer ? PLAYER_WALK_SPEED_PX_PER_SEC : WALK_SPEED_PX_PER_SEC);
     if (ch.path.length > 0) return;
   }
 

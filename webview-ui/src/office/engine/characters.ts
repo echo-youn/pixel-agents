@@ -303,19 +303,24 @@ export function updateCharacter(
   }
 }
 
-/** Move along `ch.path` for one frame; on reaching a tile, make it the character's tile. */
 /**
  * Move a character toward the first tile of its path for one frame.
  *
- * Faces it toward that tile, advances it at WALK_SPEED_PX_PER_SEC and, on
+ * Faces it toward that tile, advances it at `speedPxPerSec` and, on
  * arrival, snaps it to the tile's centre and drops the tile from the path.
  * The path must not be empty.
+ *
+ * @param speedPxPerSec Walking speed in sprite pixels per second; the agents' by default.
  */
-export function stepAlongPath(ch: Character, dt: number): void {
+export function stepAlongPath(
+  ch: Character,
+  dt: number,
+  speedPxPerSec: number = WALK_SPEED_PX_PER_SEC,
+): void {
   const nextTile = ch.path[0];
   ch.dir = directionBetween(ch.tileCol, ch.tileRow, nextTile.col, nextTile.row);
 
-  ch.moveProgress += (WALK_SPEED_PX_PER_SEC / TILE_SIZE) * dt;
+  ch.moveProgress += (speedPxPerSec / TILE_SIZE) * dt;
 
   const fromCenter = tileCenter(ch.tileCol, ch.tileRow);
   const toCenter = tileCenter(nextTile.col, nextTile.row);

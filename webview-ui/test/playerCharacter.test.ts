@@ -8,14 +8,14 @@ import assert from 'node:assert/strict';
 
 import { test } from 'vitest';
 
-import { PLAYER_ID, WALK_SPEED_PX_PER_SEC } from '../src/constants.js';
+import { PLAYER_ID, PLAYER_WALK_SPEED_PX_PER_SEC } from '../src/constants.js';
 import { createPlayer, updatePlayer } from '../src/office/engine/playerCharacter.js';
 import type { Character } from '../src/office/types.js';
 import { CharacterState, Direction, TILE_SIZE, TileType } from '../src/office/types.js';
 
 const FRAME = 1 / 60;
 /** A little more than the time one tile takes. */
-const ONE_TILE_SEC = (TILE_SIZE / WALK_SPEED_PX_PER_SEC) * 1.1;
+const ONE_TILE_SEC = (TILE_SIZE / PLAYER_WALK_SPEED_PX_PER_SEC) * 1.1;
 const NONE = new Set<string>();
 
 function floor(cols: number, rows: number): TileType[][] {
