@@ -96,6 +96,14 @@ export function createCharacter(
   };
 }
 
+/**
+ * Advance one agent's FSM (type at its seat, wander while idle, walk) by `dt` seconds.
+ *
+ * @param walkableTiles The map's walkable tiles: where an idle agent wanders.
+ * @param waitingTiles The walkable tiles of the agent's waiting Area, or null when it has
+ *   none. With them the agent stays out between turns: it leaves its chair as soon as its
+ *   turn ends, wanders inside the Area only and never walks back to its chair to rest.
+ */
 export function updateCharacter(
   ch: Character,
   dt: number,
@@ -103,8 +111,11 @@ export function updateCharacter(
   seats: Map<string, Seat>,
   tileMap: TileTypeVal[][],
   blockedTiles: Set<string>,
+  waitingTiles: Array<{ col: number; row: number }> | null = null,
 ): void {
   ch.frameTimer += dt;
+  const wanderTiles = waitingTiles ?? walkableTiles;
+  const waits = waitingTiles !== null;
 
   switch (ch.state) {
     case CharacterState.TYPE: {
@@ -114,7 +125,7 @@ export function updateCharacter(
       }
       // If no longer active, stand up and start wandering (after seatTimer expires)
       if (!ch.isActive) {
-        if (ch.seatTimer > 0) {
+        if (ch.seatTimer > 0 && !waits) {
           ch.seatTimer -= dt;
           break;
         }
@@ -122,7 +133,7 @@ export function updateCharacter(
         ch.state = CharacterState.IDLE;
         ch.frame = 0;
         ch.frameTimer = 0;
-        ch.wanderTimer = randomRange(WANDER_PAUSE_MIN_SEC, WANDER_PAUSE_MAX_SEC);
+        ch.wanderTimer = waits ? 0 : randomRange(WANDER_PAUSE_MIN_SEC, WANDER_PAUSE_MAX_SEC);
         ch.wanderCount = 0;
         ch.wanderLimit = randomInt(WANDER_MOVES_BEFORE_REST_MIN, WANDER_MOVES_BEFORE_REST_MAX);
       }
@@ -132,7 +143,11 @@ export function updateCharacter(
     case CharacterState.IDLE: {
       // No idle animation — static pose
       ch.frame = 0;
-      if (ch.seatTimer < 0) ch.seatTimer = 0; // clear turn-end sentinel
+      if (ch.seatTimer < 0) {
+        ch.seatTimer = 0; // clear turn-end sentinel
+        // A turn that ended away from the chair: head for the waiting Area now.
+        if (waits) ch.wanderTimer = 0;
+      }
       // If became active, pathfind to seat
       if (ch.isActive) {
         if (!ch.seatId) {
@@ -172,7 +187,7 @@ export function updateCharacter(
       ch.wanderTimer -= dt;
       if (ch.wanderTimer <= 0) {
         // Check if we've wandered enough — return to seat for a rest
-        if (ch.wanderCount >= ch.wanderLimit && ch.seatId) {
+        if (!waits && ch.wanderCount >= ch.wanderLimit && ch.seatId) {
           const seat = seats.get(ch.seatId);
           if (seat) {
             const path = findPath(
@@ -193,8 +208,8 @@ export function updateCharacter(
             }
           }
         }
-        if (walkableTiles.length > 0) {
-          const target = walkableTiles[Math.floor(Math.random() * walkableTiles.length)];
+        if (wanderTiles.length > 0) {
+          const target = wanderTiles[Math.floor(Math.random() * wanderTiles.length)];
           const path = findPath(
             ch.tileCol,
             ch.tileRow,

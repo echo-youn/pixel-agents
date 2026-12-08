@@ -12,6 +12,8 @@ interface DirectoryAreaMapping {
   /** Name the entry had before this save; dropped when it differs (a rename). */
   previousKey?: string;
   areas: string[];
+  /** The Directory's waiting Area, or null for none. */
+  waitingArea: string | null;
 }
 
 /** A Directory mutation waiting for the host's answer. A save is answered by
@@ -26,6 +28,8 @@ interface DirectoryEditorInputs {
   directorySaved: DirectorySaved | null;
   areaMappings: Record<string, string[]>;
   setAreaMappings: (next: Record<string, string[]>) => void;
+  waitingAreas: Record<string, string>;
+  setWaitingAreas: (next: Record<string, string>) => void;
   getOfficeState: () => OfficeState;
 }
 
@@ -47,6 +51,8 @@ export function useDirectoryEditor({
   directorySaved,
   areaMappings,
   setAreaMappings,
+  waitingAreas,
+  setWaitingAreas,
   getOfficeState,
 }: DirectoryEditorInputs) {
   const [directoryModal, setDirectoryModal] = useState<{
@@ -72,12 +78,29 @@ export function useDirectoryEditor({
       } else {
         next[key] = mapping.areas;
       }
-      if (JSON.stringify(next) === JSON.stringify(areaMappings)) return;
+      // The waiting Area travels with the same save, keyed and renamed alike.
+      const nextWaiting = { ...waitingAreas };
+      if (mapping.previousKey !== undefined && mapping.previousKey !== key) {
+        delete nextWaiting[mapping.previousKey];
+      }
+      if (mapping.waitingArea === null) {
+        delete nextWaiting[key];
+      } else {
+        nextWaiting[key] = mapping.waitingArea;
+      }
+      if (
+        JSON.stringify(next) === JSON.stringify(areaMappings) &&
+        JSON.stringify(nextWaiting) === JSON.stringify(waitingAreas)
+      ) {
+        return;
+      }
       setAreaMappings(next);
+      setWaitingAreas(nextWaiting);
       getOfficeState().setAreaMappings(next);
-      transport.send({ type: 'saveAreaMappings', mappings: next });
+      getOfficeState().setWaitingAreas(nextWaiting);
+      transport.send({ type: 'saveAreaMappings', mappings: next, waitingAreas: nextWaiting });
     },
-    [areaMappings, setAreaMappings, getOfficeState],
+    [areaMappings, setAreaMappings, waitingAreas, setWaitingAreas, getOfficeState],
   );
 
   const finishMutation = useCallback(() => {
@@ -134,7 +157,11 @@ export function useDirectoryEditor({
       const editing = directoryModal.editing;
       pendingDirectorySaveRef.current = {
         kind: 'save',
-        mapping: { previousKey: editing?.name, areas: values.areas },
+        mapping: {
+          previousKey: editing?.name,
+          areas: values.areas,
+          waitingArea: values.waitingArea,
+        },
       };
       setDirectoryError(null);
       transport.send({
@@ -165,6 +192,9 @@ export function useDirectoryEditor({
     modal: directoryModal,
     error: directoryError,
     assignedAreas: directoryModal.editing ? (areaMappings[directoryModal.editing.name] ?? []) : [],
+    assignedWaitingArea: directoryModal.editing
+      ? (waitingAreas[directoryModal.editing.name] ?? null)
+      : null,
     add: handleAddDirectory,
     edit: handleEditDirectory,
     close: handleCloseDirectoryModal,

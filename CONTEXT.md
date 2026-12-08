@@ -212,6 +212,9 @@ _Avoid_: zone, region
 **Area mapping**:
 The assignment of a directory to one or more areas. Many directories may share an area. Agents launched into a directory prefer seats inside any of its areas.
 
+**Waiting area**:
+The one area a directory's agents wander in between turns. An agent whose turn ends leaves its chair and stays inside the waiting area until its next turn. A directory without one lets its agents wander the whole map. Separate from the area mapping, which only places seats.
+
 **Furniture**:
 A placeable item in the layout — desks, chairs, storage, electronics, decor.
 _Avoid_: object, prop, item

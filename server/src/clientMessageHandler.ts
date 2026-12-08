@@ -13,8 +13,10 @@ import {
   refusedSaveAnswer,
 } from './characterProfilesPersistence.js';
 import {
+  areaMappingsLoadedMessage,
   getHooksConsent,
   getHooksEnabled,
+  parseWaitingAreas,
   readConfig,
   setHooksEnabled,
   writeConfig,
@@ -454,6 +456,10 @@ export function handleClientMessage(
       }
       const cfg = readConfig();
       cfg.standalone.areaMappings = rawMappings as Record<string, string[]>;
+      // Absent = unchanged: the layout editor's Area cards save seat Areas alone.
+      if (msg.waitingAreas !== undefined) {
+        cfg.standalone.waitingAreas = parseWaitingAreas(msg.waitingAreas);
+      }
       writeConfig(cfg);
       break;
     }
@@ -713,10 +719,7 @@ function handleWebviewReady(send: WsSend, ctx: ClientMessageContext): void {
 
   // 4b. Directory→Area mappings (must arrive before existingAgents so the
   // webview seat-preference logic has the dict when characters are created).
-  send({
-    type: 'areaMappingsLoaded',
-    mappings: cfg.standalone.areaMappings ?? {},
-  });
+  send({ ...areaMappingsLoadedMessage(cfg.standalone) });
 
   // 4c. Directories: the user-defined ones from the shared config merged with
   // standalone's native context, the directory the server was started from —
@@ -878,7 +881,7 @@ function refuseReadOnly(
       send(cardOrderMessage(ctx.store.getAdapter()));
       return;
     case 'saveAreaMappings':
-      send({ type: 'areaMappingsLoaded', mappings: readConfig().standalone.areaMappings ?? {} });
+      send({ ...areaMappingsLoadedMessage(readConfig().standalone) });
       return;
     case 'saveCharacterProfiles':
       // Answered like any refused save, so the editor drops the edit instead of keeping it.

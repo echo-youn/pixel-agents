@@ -147,6 +147,9 @@ interface ExtensionMessageState {
   // Areas
   areaMappings: Record<string, string[]>;
   setAreaMappings: (m: Record<string, string[]>) => void;
+  /** Directory name → the label of its waiting Area (areaMappingsLoaded). */
+  waitingAreas: Record<string, string>;
+  setWaitingAreas: (m: Record<string, string>) => void;
   showAreas: boolean;
   setShowAreas: (v: boolean) => void;
   /** Persisted permission posture for this host; the host applies it at launch. */
@@ -228,6 +231,7 @@ export function useExtensionMessages(
   const [consentQueue, setConsentQueue] = useState<HooksConsentRequest[]>([]);
   const consentRequest = consentQueue[0] ?? null;
   const [areaMappings, setAreaMappings] = useState<Record<string, string[]>>({});
+  const [waitingAreas, setWaitingAreas] = useState<Record<string, string>>({});
   const [showAreas, setShowAreas] = useState(false);
   const [bypassPermissions, setBypassPermissions] = useState(false);
   const [showHostDirectories, setShowHostDirectories] = useState(false);
@@ -805,6 +809,9 @@ export function useExtensionMessages(
         const mappings = (msg.mappings ?? {}) as Record<string, string[]>;
         setAreaMappings(mappings);
         os.setAreaMappings(mappings);
+        const waiting = (msg.waitingAreas ?? {}) as Record<string, string>;
+        setWaitingAreas(waiting);
+        os.setWaitingAreas(waiting);
       } else if (msg.type === 'directoriesLoaded') {
         const directories = msg.directories as Directory[];
         setDirectories(directories);
@@ -1010,6 +1017,8 @@ export function useExtensionMessages(
     ),
     areaMappings,
     setAreaMappings,
+    waitingAreas,
+    setWaitingAreas,
     showAreas,
     setShowAreas,
     bypassPermissions,

@@ -6,7 +6,7 @@ import {
   parseCharacterOrder,
   parseDirectoryCharacters,
 } from '../../core/src/directoryCharacters.js';
-import type { DirectoryCharacterOrder } from '../../core/src/messages.js';
+import type { AreaMappingsLoaded, DirectoryCharacterOrder } from '../../core/src/messages.js';
 import { CONFIG_FILE_NAME, PIXEL_AGENTS_DIR } from './constants.js';
 
 export interface AdapterSettings {
@@ -18,6 +18,9 @@ export interface AdapterSettings {
   hooksInfoShown: boolean;
   showAreas: boolean;
   areaMappings: Record<string, string[]>;
+  /** Directory name → the label of its waiting Area: where its agents wander
+   *  between turns. A Directory absent from the map has none. */
+  waitingAreas: Record<string, string>;
   /** Permission posture for every launch on this host (the CLI's skip-permissions flag). */
   bypassPermissions: boolean;
   /** Whether the host's own Directories (VS Code's workspace folders, standalone's
@@ -38,6 +41,7 @@ export const ADAPTER_SETTING_KEYS = [
   'hooksInfoShown',
   'showAreas',
   'areaMappings',
+  'waitingAreas',
   'bypassPermissions',
   'showHostDirectories',
 ] as const;
@@ -95,6 +99,7 @@ const DEFAULT_ADAPTER_SETTINGS: AdapterSettings = {
   hooksInfoShown: false,
   showAreas: false,
   areaMappings: {},
+  waitingAreas: {},
   bypassPermissions: false,
   showHostDirectories: false,
 };
@@ -146,6 +151,35 @@ export function parseAreaMappings(raw: unknown): Record<string, string[]> {
     out[directory] = filtered;
   }
   return out;
+}
+
+/**
+ * Coerce a loose object into the Directory → waiting Area map, dropping any
+ * entry whose value is not a non-empty string. Returns `{}` if the input isn't
+ * an object. Same defensive posture as parseAreaMappings.
+ */
+export function parseWaitingAreas(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, string> = {};
+  for (const [directory, label] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof label === 'string' && label.length > 0) out[directory] = label;
+  }
+  return out;
+}
+
+/**
+ * The `areaMappingsLoaded` message for one surface's settings: its seat Areas
+ * and its waiting Areas. The one builder for both surfaces and for the answer
+ * to a refused save.
+ */
+export function areaMappingsLoadedMessage(settings: AdapterSettings): AreaMappingsLoaded {
+  return {
+    type: 'areaMappingsLoaded',
+    mappings: settings.areaMappings ?? {},
+    waitingAreas: settings.waitingAreas ?? {},
+  };
 }
 
 /**
@@ -222,6 +256,7 @@ function parseAdapterSettings(raw: unknown): AdapterSettings {
     showAreas:
       typeof obj.showAreas === 'boolean' ? obj.showAreas : DEFAULT_ADAPTER_SETTINGS.showAreas,
     areaMappings: parseAreaMappings(obj.areaMappings),
+    waitingAreas: parseWaitingAreas(obj.waitingAreas),
     bypassPermissions:
       typeof obj.bypassPermissions === 'boolean'
         ? obj.bypassPermissions

@@ -171,6 +171,21 @@ export class OfficeState {
   areaMappings: Record<string, string[]> = {};
 
   /**
+   * directoryName → the label of that Directory's waiting Area.
+   * Populated by useExtensionMessages on `areaMappingsLoaded`. Consulted by
+   * `waitingTilesFor()`: an agent of that Directory wanders inside the Area
+   * between turns instead of across the map.
+   */
+  waitingAreas: Record<string, string> = {};
+
+  /** `waitingTilesFor`'s last answer per map and Area label, kept while the
+   *  map's Area tiles and walkable tiles are the arrays it was computed from. */
+  private waitingTilesCache = new Map<
+    string,
+    { areaTiles: Array<string | null>; walkable: Tile[]; tiles: Tile[] | null }
+  >();
+
+  /**
    * The first-run consent greeter, deliberately NOT in `characters`.
    *
    * `characters` means "agents": everything that iterates it — seat
@@ -244,6 +259,35 @@ export class OfficeState {
 
   setAreaMappings(mappings: Record<string, string[]>): void {
     this.areaMappings = mappings;
+  }
+
+  setWaitingAreas(waitingAreas: Record<string, string>): void {
+    this.waitingAreas = waitingAreas;
+  }
+
+  /**
+   * The walkable tiles of `ch`'s waiting Area on the active map, or null when
+   * it has none there: its Directory has no waiting Area, the map has no tile
+   * of that Area, or none of them is walkable. Null means the agent wanders
+   * the whole map as usual.
+   *
+   * Call with `ch`'s map active (`withMap`, or from `update`, which runs
+   * the shown map's characters only).
+   */
+  waitingTilesFor(ch: Character): Tile[] | null {
+    const label = ch.directoryName ? this.waitingAreas[ch.directoryName] : undefined;
+    const areaTiles = this.layout.areaTiles;
+    if (!label || !areaTiles) return null;
+    const key = `${ch.mapId}\n${label}`;
+    const cached = this.waitingTilesCache.get(key);
+    if (cached && cached.areaTiles === areaTiles && cached.walkable === this.walkableTiles) {
+      return cached.tiles;
+    }
+    const cols = this.layout.cols;
+    const inArea = this.walkableTiles.filter((t) => areaTiles[t.row * cols + t.col] === label);
+    const tiles = inArea.length > 0 ? inArea : null;
+    this.waitingTilesCache.set(key, { areaTiles, walkable: this.walkableTiles, tiles });
+    return tiles;
   }
 
   constructor(layout?: OfficeLayout) {
@@ -2001,7 +2045,15 @@ export class OfficeState {
       } else {
         // Temporarily unblock own seat so character can pathfind to it
         this.withOwnSeatUnblocked(ch, () =>
-          updateCharacter(ch, dt, this.walkableTiles, this.seats, this.tileMap, this.blockedTiles),
+          updateCharacter(
+            ch,
+            dt,
+            this.walkableTiles,
+            this.seats,
+            this.tileMap,
+            this.blockedTiles,
+            this.waitingTilesFor(ch),
+          ),
         );
       }
 

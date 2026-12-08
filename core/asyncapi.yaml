@@ -973,6 +973,13 @@ components:
             type: array
             items:
               type: string
+        waitingAreas:
+          type: object
+          description: |
+            Map of Directory name to the label of its waiting Area: where its
+            agents wander between turns instead of across the whole map.
+          additionalProperties:
+            type: string
 
     CardOrderLoaded:
       description: |
@@ -1668,6 +1675,13 @@ components:
             type: array
             items:
               type: string
+        waitingAreas:
+          type: object
+          description: |
+            Directory name to waiting Area label, replacing the saved map.
+            Absent leaves the saved waiting Areas unchanged.
+          additionalProperties:
+            type: string
 
     SaveCardOrder:
       description: Persist a reordered agent-card list (agent ids, first card first).
