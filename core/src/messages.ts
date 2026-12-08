@@ -456,6 +456,7 @@ export interface ExternalAssetDirectoriesUpdated {
 export interface AreaMappingsLoaded {
   type: 'areaMappingsLoaded';
   mappings: Record<string, string[]>;
+  waitingAreas?: Record<string, string>;
 }
 
 export interface CardOrderLoaded {
@@ -695,6 +696,7 @@ export interface RemoveExternalAssetDirectory {
 export interface SaveAreaMappings {
   type: 'saveAreaMappings';
   mappings: Record<string, string[]>;
+  waitingAreas?: Record<string, string>;
 }
 
 export interface SaveCardOrder {

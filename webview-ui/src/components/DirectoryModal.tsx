@@ -12,6 +12,8 @@ export interface DirectoryModalValues {
   path: string;
   /** Areas this Directory's future agents should be seated in. */
   areas: string[];
+  /** The Area its agents wander in between turns, or null for the whole map. */
+  waitingArea: string | null;
   /** Default characters for its launches, highest priority first. */
   characters: number[];
   characterOrder: DirectoryCharacterOrder;
@@ -31,6 +33,8 @@ interface DirectoryModalProps {
   areas: string[];
   /** Areas already mapped to the Directory being edited. */
   assignedAreas: string[];
+  /** The waiting Area already set for the Directory being edited, or null. */
+  assignedWaitingArea: string | null;
   onSubmit: (values: DirectoryModalValues) => void;
   onDelete: () => void;
   onClose: () => void;
@@ -57,6 +61,7 @@ export function DirectoryModal({
   suggestions,
   areas,
   assignedAreas,
+  assignedWaitingArea,
   onSubmit,
   onDelete,
   onClose,
@@ -64,6 +69,7 @@ export function DirectoryModal({
   const [name, setName] = useState('');
   const [path, setPath] = useState('');
   const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
+  const [waitingArea, setWaitingArea] = useState<string | null>(null);
   const [characters, setCharacters] = useState<number[]>([]);
   const [characterOrder, setCharacterOrder] = useState<DirectoryCharacterOrder>('priority');
 
@@ -74,6 +80,9 @@ export function DirectoryModal({
     setName(editing?.name ?? '');
     setPath(editing?.path ?? '');
     setSelectedAreas(assignedAreas);
+    // Kept as saved even when `areas` does not offer it: `areas` lists the
+    // shown map's Areas only, and the waiting Area may be another map's.
+    setWaitingArea(assignedWaitingArea);
     setCharacters(editing?.characters ?? []);
     setCharacterOrder(editing?.characterOrder ?? 'priority');
     // assignedAreas is derived per render; keying the refill on it would reset
@@ -89,6 +98,7 @@ export function DirectoryModal({
       name: name.trim(),
       path: path.trim(),
       areas: selectedAreas,
+      waitingArea,
       characters,
       characterOrder,
     });
@@ -188,6 +198,32 @@ export function DirectoryModal({
                   <button
                     key={label}
                     onClick={() => toggleArea(label)}
+                    aria-pressed={selected}
+                    className={`text-sm py-2 px-4 border-2 rounded-none cursor-pointer ${
+                      selected
+                        ? 'bg-accent border-accent text-text'
+                        : 'bg-transparent border-border text-text-muted hover:text-text'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {areas.length > 0 && (
+          <div data-testid="directory-waiting-area" className="flex flex-col gap-2">
+            {/* One Area at most: between turns the Directory's agents leave
+                their chairs and wander inside it. None ticked = the whole map. */}
+            <span className="text-xs text-text-muted">Waiting area</span>
+            <div className="flex flex-wrap gap-4">
+              {areas.map((label) => {
+                const selected = waitingArea === label;
+                return (
+                  <button
+                    key={label}
+                    onClick={() => setWaitingArea(selected ? null : label)}
                     aria-pressed={selected}
                     className={`text-sm py-2 px-4 border-2 rounded-none cursor-pointer ${
                       selected

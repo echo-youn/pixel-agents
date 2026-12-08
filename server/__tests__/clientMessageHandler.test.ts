@@ -128,6 +128,53 @@ describe('clientMessageHandler: areas + carpet wire ordering', () => {
       expect(cfg.standalone.areaMappings).toEqual({});
     });
 
+    it('persists waitingAreas beside the mappings, dropping non-string labels', () => {
+      handleClientMessage(
+        {
+          type: 'saveAreaMappings',
+          mappings: { frontend: ['Engineering'] },
+          waitingAreas: { frontend: 'Lounge', design: 7, backend: '' },
+        },
+        (m) => sent.push(m),
+        ctx,
+      );
+
+      expect(readConfig().standalone.waitingAreas).toEqual({ frontend: 'Lounge' });
+    });
+
+    it('keeps the saved waitingAreas when a save carries none', () => {
+      handleClientMessage(
+        { type: 'saveAreaMappings', mappings: {}, waitingAreas: { frontend: 'Lounge' } },
+        (m) => sent.push(m),
+        ctx,
+      );
+      // The layout editor's Area cards save seat Areas alone.
+      handleClientMessage(
+        { type: 'saveAreaMappings', mappings: { frontend: ['Engineering'] } },
+        (m) => sent.push(m),
+        ctx,
+      );
+
+      const cfg = readConfig();
+      expect(cfg.standalone.areaMappings).toEqual({ frontend: ['Engineering'] });
+      expect(cfg.standalone.waitingAreas).toEqual({ frontend: 'Lounge' });
+    });
+
+    it('sends the saved waitingAreas with areaMappingsLoaded on webviewReady', () => {
+      handleClientMessage(
+        { type: 'saveAreaMappings', mappings: {}, waitingAreas: { frontend: 'Lounge' } },
+        (m) => sent.push(m),
+        ctx,
+      );
+      handleClientMessage({ type: 'webviewReady' }, (m) => sent.push(m), ctx);
+
+      expect(sent.find((m) => m.type === 'areaMappingsLoaded')).toEqual({
+        type: 'areaMappingsLoaded',
+        mappings: {},
+        waitingAreas: { frontend: 'Lounge' },
+      });
+    });
+
     it('does not leak into the vscode namespace', () => {
       handleClientMessage(
         { type: 'saveAreaMappings', mappings: { frontend: ['Engineering'] } },
@@ -1511,7 +1558,7 @@ describe('clientMessageHandler: read-only (untokened) clients', () => {
       (m) => sent.push(m),
       { store, cache: null, privileged: false },
     );
-    expect(sent).toEqual([{ type: 'areaMappingsLoaded', mappings: {} }]);
+    expect(sent).toEqual([{ type: 'areaMappingsLoaded', mappings: {}, waitingAreas: {} }]);
   });
 
   it('still loads the office', () => {

@@ -133,6 +133,8 @@ function App() {
     dismissConsentRequest,
     areaMappings,
     setAreaMappings,
+    waitingAreas,
+    setWaitingAreas,
     showAreas,
     setShowAreas,
     bypassPermissions,
@@ -253,6 +255,8 @@ function App() {
     directorySaved,
     areaMappings,
     setAreaMappings,
+    waitingAreas,
+    setWaitingAreas,
     getOfficeState,
   });
 
@@ -1036,6 +1040,7 @@ function App() {
         suggestions={directorySuggestions}
         areas={areaLabels}
         assignedAreas={directoryEditor.assignedAreas}
+        assignedWaitingArea={directoryEditor.assignedWaitingArea}
         onSubmit={directoryEditor.submit}
         onDelete={directoryEditor.remove}
         onClose={directoryEditor.close}

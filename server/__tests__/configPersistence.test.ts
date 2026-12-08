@@ -11,6 +11,7 @@ import {
   grantHooksConsent,
   parseAreaMappings,
   parseUserDirectories,
+  parseWaitingAreas,
   readConfig,
   recordHooksDecline,
   resetHooksConfig,
@@ -35,6 +36,29 @@ describe('configPersistence: areas', () => {
       process.env.HOME = originalHome;
     }
     fs.rmSync(tempHome, { recursive: true, force: true });
+  });
+
+  describe('parseWaitingAreas', () => {
+    it('returns {} for anything that is not an object', () => {
+      expect(parseWaitingAreas(null)).toEqual({});
+      expect(parseWaitingAreas('Lounge')).toEqual({});
+      expect(parseWaitingAreas(['Lounge'])).toEqual({});
+    });
+
+    it('keeps non-empty string labels and drops the rest', () => {
+      expect(
+        parseWaitingAreas({ frontend: 'Lounge', design: ['Lounge'], backend: '', ops: null }),
+      ).toEqual({ frontend: 'Lounge' });
+    });
+
+    it('round-trips per namespace and defaults to {}', () => {
+      expect(readConfig().vscode.waitingAreas).toEqual({});
+      const cfg = readConfig();
+      cfg.standalone.waitingAreas = { frontend: 'Lounge' };
+      writeConfig(cfg);
+      expect(readConfig().standalone.waitingAreas).toEqual({ frontend: 'Lounge' });
+      expect(readConfig().vscode.waitingAreas).toEqual({});
+    });
   });
 
   // ── parseAreaMappings ────────────────────────────────────────

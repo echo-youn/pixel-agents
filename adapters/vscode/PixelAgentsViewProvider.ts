@@ -39,9 +39,11 @@ import {
   watchCharacterProfiles,
 } from '../../server/src/characterProfilesPersistence.js';
 import {
+  areaMappingsLoadedMessage,
   getHooksConsent,
   getHooksEnabled,
   grantHooksConsent,
+  parseWaitingAreas,
   readConfig,
   setHooksEnabled as persistHooksEnabled,
   writeConfig,
@@ -656,6 +658,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         const mappings = message.mappings as Record<string, string[]>;
         const cfg = readConfig();
         cfg.vscode.areaMappings = mappings;
+        // Absent = unchanged: the layout editor's Area cards save seat Areas alone.
+        if (message.waitingAreas !== undefined) {
+          cfg.vscode.waitingAreas = parseWaitingAreas(message.waitingAreas);
+        }
         writeConfig(cfg);
       } else if (message.type === 'setWatchAllSessions') {
         const enabled = message.enabled as boolean;
@@ -803,10 +809,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
         // Directory→Area mappings (must arrive before any agentCreated/existingAgents
         // so OfficeState.findFreeSeat has the dict when characters are placed).
-        this.webview?.postMessage({
-          type: 'areaMappingsLoaded',
-          mappings: config.vscode.areaMappings ?? {},
-        });
+        this.webview?.postMessage(areaMappingsLoadedMessage(config.vscode));
         // Before the agents, so their cards appear in order rather than reshuffle.
         this.webview?.postMessage(cardOrderMessage(this.adapter));
 
