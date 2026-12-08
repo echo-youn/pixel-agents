@@ -71,7 +71,7 @@ Directory마다 대기용 Area를 1개 지정합니다. 턴이 완료된 에이�
 - 기존 `Areas` 아래에 `Waiting area` 항목을 추가합니다. 레이아웃에 Area가 없으면 표시하지 않습니다.
 - Area 버튼 중 1개만 선택됩니다. 선택된 버튼을 다시 누르면 선택이 해제됩니다.
 - 저장은 Directory 저장의 ack(`directorySaved`) 이후에 전달합니다. Directory 이름이 변경되면 대기용 Area도 새 이름으로 옮깁니다. 좌석용 Area mapping과 같은 처리입니다.
-- 레이아웃에서 삭제된 Area가 대기용 Area로 저장되어 있으면 모달을 열 때 선택하지 않은 상태로 표시합니다.
+- 모달의 Area 버튼은 화면에 표시된 맵의 Area만 나열합니다. 저장된 대기용 Area가 버튼 목록에 없어도 Directory 저장 시 저장된 값을 유지합니다. 좌석용 Area mapping과 같은 처리입니다.
 
 ## 확인 필요
 

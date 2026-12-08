@@ -80,12 +80,9 @@ export function DirectoryModal({
     setName(editing?.name ?? '');
     setPath(editing?.path ?? '');
     setSelectedAreas(assignedAreas);
-    // An Area deleted from the layout since is not offered, so it is not kept.
-    setWaitingArea(
-      assignedWaitingArea !== null && areas.includes(assignedWaitingArea)
-        ? assignedWaitingArea
-        : null,
-    );
+    // Kept as saved even when `areas` does not offer it: `areas` lists the
+    // shown map's Areas only, and the waiting Area may be another map's.
+    setWaitingArea(assignedWaitingArea);
     setCharacters(editing?.characters ?? []);
     setCharacterOrder(editing?.characterOrder ?? 'priority');
     // assignedAreas is derived per render; keying the refill on it would reset
