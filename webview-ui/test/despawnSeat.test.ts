@@ -64,7 +64,7 @@ test('a layout rebuild during a despawn does not hand the departing agent its se
   assert.equal(os.seats.get('a')!.assigned, true);
 
   os.removeAgent(1);
-  os.rebuildFromLayout(layout);
+  os.rebuildMap('main', layout);
   run(os, 1); // the despawn effect finishes
 
   assert.equal(os.characters.has(1), false);
@@ -78,7 +78,7 @@ test('a new agent can take the seat a departing agent left', () => {
   os.addAgent(2, undefined, undefined, 'b', true);
 
   os.removeAgent(1);
-  os.rebuildFromLayout(layout);
+  os.rebuildMap('main', layout);
   run(os, 1);
   os.addAgent(3, undefined, undefined, 'a', true);
 
@@ -94,7 +94,7 @@ test('a layout rebuild never seats a helper', () => {
   os.addAgent(1, undefined, undefined, 'a', true);
   const helper = os.addSubagent(1, 'tool-1');
 
-  os.rebuildFromLayout(layout);
+  os.rebuildMap('main', layout);
 
   assert.equal(os.characters.get(helper)!.seatId, null);
   assert.equal(os.seats.get('b')!.assigned, false);

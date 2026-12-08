@@ -70,6 +70,8 @@ export class EditorState {
 
   // Selection
   selectedFurnitureUid: string | null = null;
+  /** The portal the Portals tool has selected on the shown map, or null. */
+  selectedPortalId: string | null = null;
 
   // Mouse drag state (tile paint)
   isDragging = false;
@@ -180,8 +182,10 @@ export class EditorState {
     this.undoSession = null;
   }
 
+  /** Deselect the placed item and the portal. */
   clearSelection(): void {
     this.setSelection(null);
+    this.selectedPortalId = null;
   }
 
   /**
@@ -282,6 +286,7 @@ export class EditorState {
   reset(): void {
     this.activeTool = EditTool.SELECT;
     this.selectedFurnitureUid = null;
+    this.selectedPortalId = null;
     this.ghostCol = -1;
     this.ghostRow = -1;
     this.ghostValid = false;

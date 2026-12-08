@@ -1,5 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { MAIN_MAP_ID, MAP_NAME_MAX_LENGTH, MAX_MAPS } from '../../../core/src/constants.js';
+import { newLocalId } from '../../../core/src/localId.js';
+import type { ClientMessage } from '../../../core/src/messages.js';
 import type { ColorValue } from '../components/ui/types.js';
 import {
   CARPET_DEFAULT_ACCENT_COLOR,
@@ -35,12 +38,24 @@ import {
   wallStrokeTile,
 } from '../office/editor/editorActions.js';
 import type { EditorState } from '../office/editor/editorState.js';
+import { createLayoutSaver, type LayoutSaver, saveMessageFor } from '../office/editor/mapSave.js';
+import { mapsEchoGate } from '../office/engine/mapMessages.js';
 import type { OfficeState } from '../office/engine/officeState.js';
 import { getRotatedType, getToggledType } from '../office/layout/furnitureCatalog.js';
+import {
+  addPortal,
+  linkPortals,
+  newMapLayout,
+  portalAt,
+  removePortal,
+  unlinkPortal,
+} from '../office/layout/portals.js';
 import type {
   EditTool as EditToolType,
   OfficeLayout,
+  OfficeMap,
   PlacedPet,
+  PortalRef,
   TileType as TileTypeVal,
 } from '../office/types.js';
 import { EditTool } from '../office/types.js';
@@ -55,7 +70,6 @@ interface EditorActions extends Omit<FurnitureColorActions, 'pickColorAt'> {
   isDirty: boolean;
   zoom: number;
   panRef: React.MutableRefObject<{ x: number; y: number }>;
-  saveTimerRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>;
   setLastSavedLayout: (layout: OfficeLayout) => void;
   /** Clear the dirty flag (used after a browser import applies a new saved baseline). */
   markClean: () => void;
@@ -96,6 +110,47 @@ interface EditorActions extends Omit<FurnitureColorActions, 'pickColorAt'> {
   handleRemoveArea: (label: string) => void;
   handleRenameArea: (oldLabel: string, newLabel: string) => void;
   handleAreaColorChange: (label: string, color: string) => void;
+  // Maps (the editor edits the map on screen)
+  /** Show map `mapId` and edit it. Pending edits of the map left are saved first. */
+  handleSelectMap: (mapId: string) => void;
+  /** Add a map (a bare floor), save it and edit it. No-op once the office holds MAX_MAPS. */
+  handleAddMap: () => void;
+  /** Rename a map (the main one included). A blank name is ignored. */
+  handleRenameMap: (mapId: string, name: string) => void;
+  /** Delete a map beside the main one; whoever stood on it goes to the main map. */
+  handleRemoveMap: (mapId: string) => void;
+  // Portals
+  /** Link the selected portal with `target` (both ways), or unlink it with null. Saved at once on
+   *  every map it changes; not an undo step. */
+  handleLinkPortal: (target: PortalRef | null) => void;
+  /** Delete the selected portal (an undo step). */
+  handleDeletePortal: () => void;
+}
+
+/**
+ * Send a message of the layout editor. A map change (answered with one
+ * mapsLoaded each) is reported to mapsEchoGate first, so the answers to this
+ * office's own changes are told from news.
+ */
+function sendEdit(message: ClientMessage): void {
+  if (message.type === 'saveMap' || message.type === 'setMapName' || message.type === 'removeMap') {
+    mapsEchoGate.sent();
+  }
+  transport.send(message);
+}
+
+/** The maps beside the main one as the office holds them now. */
+function extraMapsOf(os: OfficeState): OfficeMap[] {
+  const layouts = os.getLayouts();
+  return os
+    .getMaps()
+    .filter((m) => m.id !== MAIN_MAP_ID)
+    .map((m) => ({ id: m.id, name: m.name, layout: layouts.get(m.id)! }));
+}
+
+/** The name of map `mapId` ('' for an unknown one). */
+function mapNameOf(os: OfficeState, mapId: string): string {
+  return os.getMaps().find((m) => m.id === mapId)?.name ?? '';
 }
 
 /** Default integer zoom (device pixels per sprite pixel) for a fresh session.
@@ -123,7 +178,10 @@ export function useEditorActions(
   const [selectedAreaLabel, setSelectedAreaLabelState] = useState<string | null>(
     editorState.selectedAreaLabel,
   );
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Saves name their map when scheduled, so a pending one survives a map switch intact.
+  const saverRef = useRef<LayoutSaver | null>(null);
+  saverRef.current ??= createLayoutSaver(sendEdit, LAYOUT_SAVE_DEBOUNCE_MS);
+  const saver = saverRef.current;
   const panRef = useRef({ x: 0, y: 0 });
   const lastSavedLayoutRef = useRef<OfficeLayout | null>(null);
 
@@ -140,13 +198,14 @@ export function useEditorActions(
     setIsDirty(false);
   }, [editorState]);
 
-  // Debounced layout save
-  const saveLayout = useCallback((layout: OfficeLayout) => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      transport.send({ type: 'saveLayout', layout: layout as unknown as Record<string, unknown> });
-    }, LAYOUT_SAVE_DEBOUNCE_MS);
-  }, []);
+  // Debounced save of the map on screen (the one the editor edits)
+  const saveLayout = useCallback(
+    (layout: OfficeLayout) => {
+      const os = getOfficeState();
+      saver.schedule(os.shownMapId, mapNameOf(os, os.shownMapId), layout);
+    },
+    [getOfficeState, saver],
+  );
 
   const bumpTick = useCallback(() => setEditorTick((n) => n + 1), []);
 
@@ -166,7 +225,7 @@ export function useEditorActions(
       }
       editorState.isDirty = true;
       setIsDirty(true);
-      os.rebuildFromLayout(newLayout);
+      os.rebuildMap(os.shownMapId, newLayout);
       saveLayout(newLayout);
       bumpTick();
     },
@@ -200,6 +259,8 @@ export function useEditorActions(
     setIsEditMode((prev) => {
       const next = !prev;
       editorState.isEditMode = next;
+      // The editor edits the map on screen (OfficeState.setEditing).
+      getOfficeState().setEditing(next);
       if (next) {
         // Initialize wallColor from existing wall tiles so new walls match
         const os = getOfficeState();
@@ -402,16 +463,29 @@ export function useEditorActions(
     [editorState],
   );
 
+  const handleDeletePortal = useCallback(() => {
+    const portalId = editorState.selectedPortalId;
+    if (!portalId) return;
+    const os = getOfficeState();
+    editorState.selectedPortalId = null;
+    applyEdit(removePortal(os.getLayout(), portalId));
+    bumpTick();
+  }, [getOfficeState, editorState, applyEdit, bumpTick]);
+
+  /** Delete what is selected: the placed item, else the portal. */
   const handleDeleteSelected = useCallback(() => {
     const uid = editorState.selectedFurnitureUid;
-    if (!uid) return;
+    if (!uid) {
+      handleDeletePortal();
+      return;
+    }
     const os = getOfficeState();
     const newLayout = removeFurniture(os.getLayout(), uid);
     if (newLayout !== os.getLayout()) {
       applyEdit(newLayout);
       editorState.clearSelection();
     }
-  }, [getOfficeState, editorState, applyEdit]);
+  }, [getOfficeState, editorState, applyEdit, handleDeletePortal]);
 
   const handleRotateSelected = useCallback(() => {
     // A placed item is only ever selected when no catalog item is (picking one
@@ -463,7 +537,7 @@ export function useEditorActions(
     const os = getOfficeState();
     // Push current layout to redo stack before restoring
     editorState.pushRedo(os.getLayout());
-    os.rebuildFromLayout(prev);
+    os.rebuildMap(os.shownMapId, prev);
     saveLayout(prev);
     editorState.isDirty = true;
     setIsDirty(true);
@@ -477,7 +551,7 @@ export function useEditorActions(
     const os = getOfficeState();
     // Push current layout to undo stack before restoring
     editorState.pushUndo(os.getLayout());
-    os.rebuildFromLayout(next);
+    os.rebuildMap(os.shownMapId, next);
     saveLayout(next);
     editorState.isDirty = true;
     setIsDirty(true);
@@ -493,18 +567,118 @@ export function useEditorActions(
   }, [editorState, applyEdit]);
 
   const handleSave = useCallback(() => {
-    // Flush any pending debounced save immediately
-    if (saveTimerRef.current) {
-      clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
+    // Save the map on screen now (this replaces any pending debounced save of it)
     const os = getOfficeState();
     const layout = os.getLayout();
     lastSavedLayoutRef.current = structuredClone(layout);
-    transport.send({ type: 'saveLayout', layout: layout as unknown as Record<string, unknown> });
+    saver.schedule(os.shownMapId, mapNameOf(os, os.shownMapId), layout);
+    saver.flush();
     editorState.isDirty = false;
     setIsDirty(false);
-  }, [getOfficeState, editorState]);
+  }, [getOfficeState, editorState, saver]);
+
+  // The editor edits the map on screen, so its undo history, selection and
+  // Reset checkpoint belong to that map: whenever another map is shown they
+  // start over from that map's layout. A pending save still goes out, under
+  // the id of the map it was scheduled for.
+  useEffect(
+    () =>
+      getOfficeState().subscribeShownMap(() => {
+        saver.flush();
+        editorState.undoStack = [];
+        editorState.redoStack = [];
+        editorState.endStroke();
+        editorState.clearSelection();
+        editorState.clearGhost();
+        editorState.clearDrag();
+        editorState.isDirty = false;
+        setIsDirty(false);
+        lastSavedLayoutRef.current = structuredClone(getOfficeState().getLayout());
+        setEditorTick((n) => n + 1);
+      }),
+    [getOfficeState, editorState, saver],
+  );
+
+  /** Save what is unsaved on the map on screen, as the Save button does. */
+  const saveIfDirty = useCallback(() => {
+    if (editorState.isDirty) handleSave();
+  }, [editorState, handleSave]);
+
+  const handleSelectMap = useCallback(
+    (mapId: string) => {
+      saveIfDirty();
+      // Straight to setShownMap: showMap is the user's map button, which the open editor locks.
+      getOfficeState().setShownMap(mapId);
+    },
+    [getOfficeState, saveIfDirty],
+  );
+
+  const handleAddMap = useCallback(() => {
+    const os = getOfficeState();
+    const maps = os.getMaps();
+    if (maps.length >= MAX_MAPS) return;
+    saveIfDirty();
+    const taken = new Set(maps.map((m) => m.name));
+    let n = maps.length + 1;
+    while (taken.has(`Map ${n}`)) n++;
+    const added: OfficeMap = { id: newLocalId('map-'), name: `Map ${n}`, layout: newMapLayout() };
+    sendEdit(saveMessageFor(added.id, added.name, added.layout));
+    os.setExtraMaps([...extraMapsOf(os), added], mapNameOf(os, MAIN_MAP_ID));
+    os.setShownMap(added.id);
+  }, [getOfficeState, saveIfDirty]);
+
+  const handleRenameMap = useCallback(
+    (mapId: string, name: string) => {
+      const trimmed = name.trim().slice(0, MAP_NAME_MAX_LENGTH);
+      if (!trimmed) return;
+      const os = getOfficeState();
+      sendEdit({ type: 'setMapName', id: mapId, name: trimmed });
+      os.setExtraMaps(
+        extraMapsOf(os).map((m) => (m.id === mapId ? { ...m, name: trimmed } : m)),
+        mapId === MAIN_MAP_ID ? trimmed : mapNameOf(os, MAIN_MAP_ID),
+      );
+    },
+    [getOfficeState],
+  );
+
+  const handleRemoveMap = useCallback(
+    (mapId: string) => {
+      if (mapId === MAIN_MAP_ID) return;
+      const os = getOfficeState();
+      saveIfDirty();
+      sendEdit({ type: 'removeMap', id: mapId });
+      os.setExtraMaps(
+        extraMapsOf(os).filter((m) => m.id !== mapId),
+        mapNameOf(os, MAIN_MAP_ID),
+      );
+    },
+    [getOfficeState, saveIfDirty],
+  );
+
+  const handleLinkPortal = useCallback(
+    (target: PortalRef | null) => {
+      const portalId = editorState.selectedPortalId;
+      if (!portalId) return;
+      const os = getOfficeState();
+      saveIfDirty();
+      const from: PortalRef = { mapId: os.shownMapId, portalId };
+      const layouts = os.getLayouts();
+      const changed = target ? linkPortals(layouts, from, target) : unlinkPortal(layouts, from);
+      if (changed.size === 0) return;
+      // A link lives on two maps, so it is saved on both at once and is not
+      // an undo step: undoing one map's half would leave a link only one end holds.
+      for (const [mapId, layout] of changed) {
+        os.rebuildMap(mapId, layout);
+        sendEdit(saveMessageFor(mapId, mapNameOf(os, mapId), layout));
+      }
+      editorState.undoStack = [];
+      editorState.redoStack = [];
+      editorState.endStroke();
+      lastSavedLayoutRef.current = structuredClone(os.getLayout());
+      setEditorTick((n) => n + 1);
+    },
+    [getOfficeState, editorState, saveIfDirty],
+  );
 
   // Notify React that imperative editor selection changed (e.g., from OfficeCanvas mouseUp)
   const handleEditorSelectionChange = bumpTick;
@@ -616,7 +790,7 @@ export function useEditorActions(
           // Floor and wall tools grow the grid when they hit the ghost border;
           // rebuild from the expanded layout first, shifting characters along.
           const expansion = maybeExpand(layout, col, row);
-          if (expansion) os.rebuildFromLayout(expansion.layout, expansion.shift);
+          if (expansion) os.rebuildMap(os.shownMapId, expansion.layout, expansion.shift);
           const base = expansion?.layout ?? layout;
           const c = expansion?.col ?? col;
           const r = expansion?.row ?? row;
@@ -634,6 +808,22 @@ export function useEditorActions(
         case EditTool.ERASE:
           applyStrokeEdit(eraseTile(layout, col, row));
           return;
+        case EditTool.PORTAL: {
+          // A click on a portal selects it; on a free floor tile it places one, selected.
+          const hit = portalAt(layout, col, row);
+          if (hit) {
+            editorState.selectedPortalId = hit.id;
+          } else {
+            const id = newLocalId('portal-');
+            const placed = addPortal(layout, col, row, id);
+            if (placed !== layout) {
+              applyEdit(placed);
+              editorState.selectedPortalId = id;
+            }
+          }
+          bumpTick();
+          return;
+        }
         case EditTool.CARPET_PAINT:
           applyStrokeEdit(
             paintCarpet(
@@ -753,7 +943,6 @@ export function useEditorActions(
     isDirty,
     zoom,
     panRef,
-    saveTimerRef,
     setLastSavedLayout,
     markClean,
     handleToggleEditMode,
@@ -793,5 +982,11 @@ export function useEditorActions(
     handleRemoveArea,
     handleRenameArea,
     handleAreaColorChange,
+    handleSelectMap,
+    handleAddMap,
+    handleRenameMap,
+    handleRemoveMap,
+    handleLinkPortal,
+    handleDeletePortal,
   };
 }

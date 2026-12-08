@@ -59,6 +59,11 @@ import {
   watchLayoutFile,
   writeLayoutToFile,
 } from '../../server/src/layoutPersistence.js';
+import {
+  handleMapsClientMessage,
+  mapsLoadedMessage,
+  watchMaps,
+} from '../../server/src/mapsPersistence.js';
 import { getPaletteCount } from '../../server/src/paletteAssigner.js';
 import { PathSet } from '../../server/src/pathKey.js';
 import type { ConsentEffects } from '../../server/src/providers/hook/consentExecutor.js';
@@ -130,6 +135,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   // Cross-window layout sync
   layoutWatcher: JsonFileWatcher | null = null;
   private characterProfilesWatcher: { dispose(): void }; // characters.json, shared cross-process
+  private mapsWatcher: { dispose(): void }; // maps.json, shared cross-process
 
   // Pixel Agents Server (hook event reception)
   private pixelAgentsServer: PixelAgentsServer | null = null;
@@ -151,6 +157,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       (m) => this.store.broadcast(m),
       this.store,
     );
+    this.mapsWatcher = watchMaps((m) => this.store.broadcast(m));
     // Workspace folders are this host's Directory contribution, so a folder
     // added to or removed from the workspace changes the union the drawer
     // shows. Registered once here (not per resolveWebviewView) and buffered
@@ -563,6 +570,18 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         });
       } else if (message.type === 'exportFile') {
         await this.exportFile(message.filename, message.dataBase64);
+      } else if (
+        message.type === 'saveMap' ||
+        message.type === 'setMapName' ||
+        message.type === 'removeMap'
+      ) {
+        // Like the character profiles: a change that lands goes through the
+        // store (the panel and the /ws clients hear it there), a refused one
+        // is answered to the panel alone.
+        handleMapsClientMessage(message, {
+          broadcast: (m) => this.store.broadcast(m),
+          send: (m) => this.sendOrBuffer(m),
+        });
       } else if (message.type === 'saveLayout') {
         writeLayoutToFile(message.layout as Record<string, unknown>);
       } else if (message.type === 'setSoundEnabled') {
@@ -914,6 +933,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             if (!assetsRoot) {
               console.log('[Extension] ⚠️  No assets directory found');
               if (this.webview) {
+                this.webview.postMessage(mapsLoadedMessage());
                 sendLayout(this.webview, this.defaultLayout);
                 // Send agent statuses AFTER layoutLoaded so characters exist when messages arrive
                 sendCurrentAgentStatuses(this.store, this.webview);
@@ -973,6 +993,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
           // Always send saved layout (or null for default)
           if (this.webview) {
             console.log('[Extension] Sending saved layout');
+            this.webview.postMessage(mapsLoadedMessage());
             sendLayout(this.webview, this.defaultLayout);
             // Send agent statuses AFTER layoutLoaded so characters exist when messages arrive
             sendCurrentAgentStatuses(this.store, this.webview);
@@ -1209,6 +1230,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.layoutWatcher?.dispose();
     this.layoutWatcher = null;
     this.characterProfilesWatcher.dispose();
+    this.mapsWatcher.dispose();
     this.store.dispose();
   }
 }

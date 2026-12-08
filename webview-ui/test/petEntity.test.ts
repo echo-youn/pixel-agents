@@ -58,6 +58,7 @@ function buildWalkableTiles(cols: number, rows: number): Array<{ col: number; ro
 function makeChar(id: number, col: number, row: number): Character {
   return {
     id,
+    mapId: 'main',
     state: CharacterState.IDLE,
     dir: Direction.DOWN,
     x: col * 16 + 8,

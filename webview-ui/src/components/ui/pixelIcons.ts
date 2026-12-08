@@ -301,6 +301,17 @@ export const ICONS = {
     '...####...',
     '....##....',
   ],
+  // The maps: a doorway (a frame with its knob), the way to another map.
+  map: [
+    '.######.',
+    '.#....#.',
+    '.#....#.',
+    '.#...##.',
+    '.#....#.',
+    '.#....#.',
+    '.#....#.',
+    '########',
+  ],
   // The camera follows the Player: a viewfinder's corners around a dot.
   cameraPlayer: [
     '##....##',

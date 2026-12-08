@@ -34,6 +34,7 @@ import {
   WILDCARD_HOSTNAMES,
 } from './constants.js';
 import { FileStateAdapter } from './fileStateAdapter.js';
+import { watchMaps } from './mapsPersistence.js';
 import {
   claudeProvider,
   copyHookScript,
@@ -308,6 +309,8 @@ async function main(): Promise<void> {
     (message) => store.broadcast(message),
     store,
   );
+  // So is maps.json (the maps beside the main one).
+  const mapsWatcher = watchMaps((message) => store.broadcast(message));
 
   // ── Create server ──
   const server = new PixelAgentsServer();
@@ -520,6 +523,7 @@ async function main(): Promise<void> {
       // host: just disconnect; the agents keep running.
       await ptyManager.shutdown();
       characterProfilesWatcher.dispose();
+      mapsWatcher.dispose();
       // With the PTY host, stop, not dispose: the saved list keeps whoever is
       // still running, for the next server to reattach. In process, dispose:
       // every terminal is gone, and the next server starts with no agents.

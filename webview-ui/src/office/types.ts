@@ -89,6 +89,8 @@ export const EditTool = {
   AREA_PAINT: 'area_paint',
   /** Colour-only eyedropper: takes a placed item's colour, leaves its type alone. */
   COLOR_PICK: 'color_pick',
+  /** Places portals on floor tiles and selects placed ones. */
+  PORTAL: 'portal',
 } as const;
 export type EditTool = (typeof EditTool)[keyof typeof EditTool];
 
@@ -147,6 +149,33 @@ export interface AreaDefinition {
   color: string;
 }
 
+/** One end of a portal link: a portal of a map. */
+export interface PortalRef {
+  mapId: string;
+  portalId: string;
+}
+
+/**
+ * A portal: a floor tile that carries the Player (or the agent the keys steer)
+ * to the portal it is linked with, on another map. Walkable like any floor.
+ */
+export interface Portal {
+  /** Unique within its layout. */
+  id: string;
+  col: number;
+  row: number;
+  /** The portal this one is linked with. The link is live only while that
+   *  portal exists and points back (office/layout/portals.ts linkedPortal). */
+  to?: PortalRef;
+}
+
+/** A map beside the main one, as the server keeps it (~/.pixel-agents/maps.json). */
+export interface OfficeMap {
+  id: string;
+  name: string;
+  layout: OfficeLayout;
+}
+
 export interface OfficeLayout {
   version: 1;
   cols: number;
@@ -165,6 +194,8 @@ export interface OfficeLayout {
   areas?: AreaDefinition[];
   /** Per-tile Area label, parallel to tiles array. null = no area assignment. */
   areaTiles?: Array<string | null>;
+  /** The map's portals. Absent in layouts saved before portals. */
+  portals?: Portal[];
 }
 
 /** A blink clock (office/engine/blink.ts drives it). */
@@ -177,6 +208,9 @@ export interface Blinker {
 
 export interface Character extends Blinker {
   id: number;
+  /** The map the character stands on. An agent's seat may be on another one
+   *  (it was steered out through a portal): OfficeState.mapOfSeat. */
+  mapId: string;
   state: CharacterState;
   dir: Direction;
   /** Pixel position */

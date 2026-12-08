@@ -65,6 +65,9 @@ export interface LaunchStandaloneOptions {
   /** Pre-seed `~/.pixel-agents/layout.json` before the host starts (see
    *  helpers/layout-seed.ts — it must carry a high layoutRevision). */
   seedLayout?: unknown;
+  /** Pre-seed `~/.pixel-agents/maps.json` (the maps beside the main one)
+   *  before the host starts; see helpers/layout-seed.ts `buildSeedMaps`. */
+  seedMaps?: unknown;
   /** Extra top-level fields for the seeded `~/.pixel-agents/config.json`
    *  (e.g. `directories`), merged over the baseline (consent, and the start
    *  directory shown in the drawer). Ignored when the file already exists (a
@@ -320,6 +323,11 @@ export async function launchStandalone(
     const layoutPath = path.join(tmpHome, '.pixel-agents', 'layout.json');
     fs.mkdirSync(path.dirname(layoutPath), { recursive: true });
     fs.writeFileSync(layoutPath, JSON.stringify(options.seedLayout, null, 2));
+  }
+  if (options.seedMaps !== undefined) {
+    const mapsPath = path.join(tmpHome, '.pixel-agents', 'maps.json');
+    fs.mkdirSync(path.dirname(mapsPath), { recursive: true });
+    fs.writeFileSync(mapsPath, JSON.stringify(options.seedMaps, null, 2));
   }
   const hostPort = await getFreePort();
   const hostUrl = `http://127.0.0.1:${hostPort}`;

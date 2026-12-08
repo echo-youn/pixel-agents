@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { Button } from '../../components/ui/Button.js';
@@ -86,6 +86,10 @@ interface EditorToolbarProps {
   onRenameArea: (oldLabel: string, newLabel: string) => void;
   onAreaColorChange: (label: string, color: string) => void;
   onAreaMappingChange: (directoryName: string, areaLabel: string, action: 'add' | 'remove') => void;
+  /** The map row (MapBar), drawn at the top of the panel. */
+  mapBar?: ReactNode;
+  /** The Portals tool's panel (PortalPanel), drawn while that tool is active. */
+  portalPanel?: ReactNode;
 }
 
 const THUMB_ZOOM = 2;
@@ -132,6 +136,8 @@ export function EditorToolbar({
   onRenameArea,
   onAreaColorChange,
   onAreaMappingChange,
+  mapBar,
+  portalPanel,
   className = '',
 }: EditorToolbarProps) {
   const [activeCategory, setActiveCategory] = useState<FurniturePanelCategory>('desks');
@@ -183,6 +189,7 @@ export function EditorToolbar({
   const isCarpetActive =
     activeTool === EditTool.CARPET_PAINT || activeTool === EditTool.CARPET_PICK;
   const isAreasActive = activeTool === EditTool.AREA_PAINT;
+  const isPortalsActive = activeTool === EditTool.PORTAL;
   // Furniture button stays "active" while editing carpets — they live inside this panel.
   const isFurnitureActive =
     activeTool === EditTool.FURNITURE_PLACE ||
@@ -291,6 +298,14 @@ export function EditorToolbar({
           </Button>
         )}
         <Button
+          variant={isPortalsActive ? 'active' : 'default'}
+          size="md"
+          onClick={() => onToolChange(EditTool.PORTAL)}
+          title="Place portals and link them with the portals of other maps"
+        >
+          Portals
+        </Button>
+        <Button
           variant={isEraseActive ? 'active' : 'default'}
           size="md"
           onClick={() => onToolChange(EditTool.ERASE)}
@@ -299,6 +314,9 @@ export function EditorToolbar({
           Erase
         </Button>
       </div>
+
+      {/* Sub-panel: Portals */}
+      {isPortalsActive && portalPanel}
 
       {/* Sub-panel: Floor tiles — stacked bottom-to-top via column-reverse */}
       {isFloorActive && (
@@ -669,6 +687,9 @@ export function EditorToolbar({
           onReset={() => onSelectedFurnitureColorChange(null)}
         />
       )}
+
+      {/* The map row — last in the reversed column, so at the top of the panel */}
+      {mapBar}
     </div>
   );
 }

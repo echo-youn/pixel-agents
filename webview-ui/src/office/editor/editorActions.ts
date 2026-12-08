@@ -2,6 +2,7 @@ import type { ColorValue } from '../../components/ui/types.js';
 import { DEFAULT_NEUTRAL_COLOR } from '../../constants.js';
 import { getCatalogEntry, getRotatedType, getToggledType } from '../layout/furnitureCatalog.js';
 import { getPlacementBlockedTiles } from '../layout/layoutSerializer.js';
+import { portalAt, removePortal } from '../layout/portals.js';
 import type {
   AreaDefinition,
   CarpetTile,
@@ -11,7 +12,7 @@ import type {
 } from '../types.js';
 import { MAX_COLS, MAX_ROWS, TileType } from '../types.js';
 
-/** Paint a single tile with pattern and color. Returns new layout (immutable). */
+/** Paint a single tile with pattern and color; a tile painted as wall or VOID loses its portal. Returns new layout (immutable). */
 export function paintTile(
   layout: OfficeLayout,
   col: number,
@@ -49,7 +50,11 @@ export function paintTile(
   tiles[idx] = tileType;
   const tileColors = [...existingColors];
   tileColors[idx] = newColor;
-  return { ...layout, tiles, tileColors };
+  // A portal needs a floor under it: a tile that turns into a wall or VOID loses its portal.
+  const noFloor = tileType === TileType.WALL || tileType === TileType.VOID;
+  const portal = noFloor ? portalAt(layout, col, row) : null;
+  const next = { ...layout, tiles, tileColors };
+  return portal ? removePortal(next, portal.id) : next;
 }
 
 /** Place furniture. Returns new layout (immutable). */
@@ -520,6 +525,8 @@ export function canPlaceFurniture(
     for (let dc = 0; dc < entry.footprintW; dc++) {
       const key = `${col + dc},${row + dr}`;
       if (occupied.has(key) && !deskTiles?.has(key)) return false;
+      // A portal tile stays walkable: nothing solid stands on it.
+      if (portalAt(layout, col + dc, row + dr)) return false;
     }
   }
 
@@ -779,6 +786,11 @@ export function expandLayout(
     col: f.col + shiftCol,
     row: f.row + shiftRow,
   }));
+  const newPortals = layout.portals?.map((p) => ({
+    ...p,
+    col: p.col + shiftCol,
+    row: p.row + shiftRow,
+  }));
 
   return {
     layout: {
@@ -790,6 +802,7 @@ export function expandLayout(
       furniture: newFurniture,
       ...(newCarpetTiles ? { carpetTiles: newCarpetTiles } : {}),
       ...(newAreaTiles ? { areaTiles: newAreaTiles } : {}),
+      ...(newPortals ? { portals: newPortals } : {}),
     },
     shift: { col: shiftCol, row: shiftRow },
   };

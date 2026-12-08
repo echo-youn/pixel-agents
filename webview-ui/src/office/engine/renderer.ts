@@ -32,6 +32,9 @@ import {
   HEADLESS_CHARACTER_ALPHA,
   HOVERED_OUTLINE_ALPHA,
   OUTLINE_Z_SORT_OFFSET,
+  PORTAL_LINKED_COLOR,
+  PORTAL_SELECTED_COLOR,
+  PORTAL_UNLINKED_COLOR,
   ROTATE_BUTTON_BG,
   ROTATE_BUTTON_HOVER_BG,
   SEAT_AVAILABLE_COLOR,
@@ -195,6 +198,56 @@ export function renderCarpetLayer(
  *
  * @internal
  */
+/** A portal as the renderer draws it. */
+export interface PortalMark {
+  col: number;
+  row: number;
+  /** Whether stepping on it leads somewhere. */
+  linked: boolean;
+  /** The one selected in the layout editor: drawn with an outline. */
+  selected?: boolean;
+}
+
+/**
+ * Draw the portals on the floor: a square ring with a dot in its middle, in
+ * whole sprite pixels (linked and unlinked in different colours). Drawn above
+ * the floor and carpets and below everything that stands on the tile.
+ */
+export function renderPortals(
+  ctx: CanvasRenderingContext2D,
+  portals: PortalMark[],
+  offsetX: number,
+  offsetY: number,
+  zoom: number,
+): void {
+  if (portals.length === 0) return;
+  const s = TILE_SIZE * zoom;
+  ctx.save();
+  for (const portal of portals) {
+    const x = offsetX + portal.col * s;
+    const y = offsetY + portal.row * s;
+    if (portal.selected) {
+      ctx.fillStyle = PORTAL_SELECTED_COLOR;
+      ctx.fillRect(x, y, s, zoom);
+      ctx.fillRect(x, y + s - zoom, s, zoom);
+      ctx.fillRect(x, y, zoom, s);
+      ctx.fillRect(x + s - zoom, y, zoom, s);
+    }
+    ctx.fillStyle = portal.linked ? PORTAL_LINKED_COLOR : PORTAL_UNLINKED_COLOR;
+    // Ring: 2 sprite pixels in from the tile's edge, 2 thick.
+    const inset = 2 * zoom;
+    const thick = 2 * zoom;
+    const side = s - 2 * inset;
+    ctx.fillRect(x + inset, y + inset, side, thick);
+    ctx.fillRect(x + inset, y + s - inset - thick, side, thick);
+    ctx.fillRect(x + inset, y + inset + thick, thick, side - 2 * thick);
+    ctx.fillRect(x + s - inset - thick, y + inset + thick, thick, side - 2 * thick);
+    // Dot: the middle 4×4 sprite pixels.
+    ctx.fillRect(x + 6 * zoom, y + 6 * zoom, 4 * zoom, 4 * zoom);
+  }
+  ctx.restore();
+}
+
 export function renderAreaOverlay(
   ctx: CanvasRenderingContext2D,
   areaTiles: Array<string | null> | undefined,
@@ -862,6 +915,7 @@ export function renderFrame(
   showAreas?: boolean,
   activeAreaLabel?: string | null,
   pets?: Pet[],
+  portals?: PortalMark[],
 ): { offsetX: number; offsetY: number } {
   // Clear
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
@@ -880,6 +934,11 @@ export function renderFrame(
   // Carpet layer (above floor, below seat indicators / furniture / characters)
   if (carpetTiles && carpetTiles.length > 0) {
     renderCarpetLayer(ctx, carpetTiles, cols, rows, offsetX, offsetY, zoom);
+  }
+
+  // Portals: on the floor, under whatever stands on the tile
+  if (portals && portals.length > 0) {
+    renderPortals(ctx, portals, offsetX, offsetY, zoom);
   }
 
   // Area overlay (translucent color wash) — above carpets, below seat indicators

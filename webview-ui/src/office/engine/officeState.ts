@@ -1,8 +1,10 @@
+import { MAIN_MAP_ID } from '../../../../core/src/constants.js';
 import { chooseLook } from '../../../../core/src/paletteUtils.js';
 import {
   CHARACTER_HIT_HALF_WIDTH,
   CHARACTER_HIT_HEIGHT,
   CHARACTER_SITTING_OFFSET_PX,
+  DEFAULT_MAIN_MAP_NAME,
   DISMISS_BUBBLE_FAST_FADE_SEC,
   FURNITURE_ANIM_INTERVAL_SEC,
   GREETER_ID,
@@ -24,6 +26,7 @@ import {
   layoutToSeats,
   layoutToTileMap,
 } from '../layout/layoutSerializer.js';
+import { linkedPortal, portalAt } from '../layout/portals.js';
 import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
 import { pairWorkstations } from '../layout/workstations.js';
 import { getPetCount, getPetName } from '../sprites/petSpriteData.js';
@@ -32,6 +35,7 @@ import type {
   Character,
   FurnitureInstance,
   OfficeLayout,
+  OfficeMap,
   Pet,
   PlacedFurniture,
   PlacedPet,
@@ -53,6 +57,43 @@ function takesSeat(ch: Character): boolean {
 }
 
 type Tile = { col: number; row: number };
+
+/**
+ * Everything the office derives from one map's layout, plus what lives on that
+ * map alone (its pets). OfficeState keeps one per map; the shown map's is also
+ * held in OfficeState's own fields (`layout`, `tileMap`, `seats`, …).
+ */
+interface MapRuntime {
+  name: string;
+  /** The layout as the server sent it, as JSON: a map that arrives again unchanged is not rebuilt. */
+  source: string | null;
+  layout: OfficeLayout;
+  tileMap: TileTypeVal[][];
+  seats: Map<string, Seat>;
+  seatWorkstations: Map<string, string>;
+  litPcs: ReadonlySet<string>;
+  blockedTiles: Set<string>;
+  furniture: FurnitureInstance[];
+  walkableTiles: Tile[];
+  pets: Pet[];
+}
+
+/** A map nothing was built for yet: no tiles, no seats. */
+function emptyRuntime(name: string): MapRuntime {
+  return {
+    name,
+    source: null,
+    layout: { version: 1, cols: 0, rows: 0, tiles: [], furniture: [] },
+    tileMap: [],
+    seats: new Map(),
+    seatWorkstations: new Map(),
+    litPcs: new Set(),
+    blockedTiles: new Set(),
+    furniture: [],
+    walkableTiles: [],
+    pets: [],
+  };
+}
 
 function sameSet<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
   return a.size === b.size && [...a].every((x) => b.has(x));
@@ -175,6 +216,32 @@ export class OfficeState {
   /** Whether the camera follows the Player (`player`) or ignores it (`free`). */
   cameraMode: CameraMode = 'player';
 
+  /**
+   * The map the office shows. Only its characters and pets are updated, drawn
+   * and clickable; the others stand still until their map is shown. The
+   * fields `layout`, `tileMap`, `seats`, `seatWorkstations`, `blockedTiles`,
+   * `furniture`, `walkableTiles` and `pets` are this map's. Change it with
+   * setShownMap.
+   */
+  shownMapId: string = MAIN_MAP_ID;
+  /** While true (the layout editor is open) showMap and selectAndFollow never
+   *  change the shown map: the editor edits the map on screen. A deleted map
+   *  still gives way to the main one. */
+  mapLocked = false;
+  /** Whether stepping onto a portal travels. Off while the layout editor is
+   *  open: there the map on screen is the one being edited. */
+  portalsEnabled = true;
+  /** Set by every change of the shown map: the camera jumps to its focus
+   *  instead of drifting there. The canvas clears it once it has. */
+  cameraSnapPending = false;
+  /** The map whose data the map fields hold right now: the shown one, except
+   *  inside withMap. */
+  private activeMapId: string = MAIN_MAP_ID;
+  /** Every map by id, the main one first. */
+  private maps = new Map<string, MapRuntime>();
+  private readonly shownMapListeners = new Set<(mapId: string) => void>();
+  private readonly mapsListeners = new Set<() => void>();
+
   setAreaMappings(mappings: Record<string, string[]>): void {
     this.areaMappings = mappings;
   }
@@ -189,11 +256,382 @@ export class OfficeState {
     this.walkableTiles = getWalkableTiles(this.tileMap, this.blockedTiles);
     // Pets are built last because they need walkableTiles populated for spawn.
     this.rebuildPetsFromLayout(this.layout);
+    this.maps.set(MAIN_MAP_ID, emptyRuntime(DEFAULT_MAIN_MAP_NAME));
+    this.stash();
   }
 
-  /** Rebuild all derived state from a new layout. Reassigns existing characters.
-   *  @param shift Optional pixel shift to apply when grid expands left/up */
-  rebuildFromLayout(layout: OfficeLayout, shift?: { col: number; row: number }): void {
+  // ── Maps ──────────────────────────────────────────────────────
+
+  /** Write the map fields back into the active map's runtime. */
+  private stash(): void {
+    const rt = this.maps.get(this.activeMapId);
+    if (!rt) return;
+    rt.layout = this.layout;
+    rt.tileMap = this.tileMap;
+    rt.seats = this.seats;
+    rt.seatWorkstations = this.seatWorkstations;
+    rt.litPcs = this.litPcs;
+    rt.blockedTiles = this.blockedTiles;
+    rt.furniture = this.furniture;
+    rt.walkableTiles = this.walkableTiles;
+    rt.pets = this.pets;
+  }
+
+  /** Make `mapId` the active map: its runtime becomes the map fields. */
+  private load(mapId: string): void {
+    const rt = this.maps.get(mapId);
+    if (!rt) return;
+    this.activeMapId = mapId;
+    this.layout = rt.layout;
+    this.tileMap = rt.tileMap;
+    this.seats = rt.seats;
+    this.seatWorkstations = rt.seatWorkstations;
+    this.litPcs = rt.litPcs;
+    this.blockedTiles = rt.blockedTiles;
+    this.furniture = rt.furniture;
+    this.walkableTiles = rt.walkableTiles;
+    this.pets = rt.pets;
+  }
+
+  /** The runtime of map `mapId`, current as of this call. */
+  private runtimeOf(mapId: string): MapRuntime | undefined {
+    if (mapId === this.activeMapId) this.stash();
+    return this.maps.get(mapId);
+  }
+
+  /**
+   * Run `fn` with map `mapId` as the active map, so every method written
+   * against the map fields works on any map. The shown map is untouched.
+   * An unknown id runs `fn` on the map that is active already.
+   */
+  private withMap<T>(mapId: string, fn: () => T): T {
+    if (mapId === this.activeMapId || !this.maps.has(mapId)) return fn();
+    const previous = this.activeMapId;
+    this.stash();
+    this.load(mapId);
+    try {
+      return fn();
+    } finally {
+      this.stash();
+      this.load(previous);
+    }
+  }
+
+  /** Id and name of every map, the main one first. */
+  getMaps(): Array<{ id: string; name: string }> {
+    return [...this.maps].map(([id, rt]) => ({ id, name: rt.name }));
+  }
+
+  /** Every map's layout by map id, the main one first. */
+  getLayouts(): Map<string, OfficeLayout> {
+    this.stash();
+    return new Map([...this.maps].map(([id, rt]) => [id, rt.layout]));
+  }
+
+  /** The seat `seatId` and its map: the first map (main first) that has a seat by that id. */
+  private seatOf(seatId: string | null): { mapId: string; seat: Seat } | null {
+    if (seatId === null) return null;
+    for (const mapId of this.maps.keys()) {
+      const seat = this.runtimeOf(mapId)?.seats.get(seatId);
+      if (seat) return { mapId, seat };
+    }
+    return null;
+  }
+
+  /** The map seat `seatId` is on, or null for no seat or one no map has. */
+  mapOfSeat(seatId: string | null): string | null {
+    return this.seatOf(seatId)?.mapId ?? null;
+  }
+
+  /** Mark seat `seatId` free, on whichever map it is. */
+  private releaseSeat(seatId: string): void {
+    const found = this.seatOf(seatId);
+    if (found) found.seat.assigned = false;
+  }
+
+  /**
+   * Show map `mapId`. Nothing is rebuilt and no character moves: only what
+   * the office updates and draws changes. A selected, followed or hovered
+   * character that is not on that map is let go (its outline and the camera
+   * would point at an empty spot). Call it outside withMap. No-op for an
+   * unknown id or the map already shown.
+   */
+  setShownMap(mapId: string): void {
+    if (mapId === this.shownMapId || !this.maps.has(mapId)) return;
+    this.stash();
+    this.load(mapId);
+    this.shownMapId = mapId;
+    this.cameraSnapPending = true;
+    this.forgetSelectionElsewhere();
+    for (const listener of this.shownMapListeners) listener(mapId);
+  }
+
+  /** Observe changes of the shown map (the map button, the editor). Returns the unsubscribe. */
+  subscribeShownMap(listener: (mapId: string) => void): () => void {
+    this.shownMapListeners.add(listener);
+    return () => this.shownMapListeners.delete(listener);
+  }
+
+  /** Observe changes of the map list — maps added, dropped or renamed (setExtraMaps). Returns the unsubscribe. */
+  subscribeMaps(listener: () => void): () => void {
+    this.mapsListeners.add(listener);
+    return () => this.mapsListeners.delete(listener);
+  }
+
+  /**
+   * The shown map's portals as the renderer draws them: `linked` says whether
+   * stepping on one leads somewhere (portals.ts linkedPortal).
+   */
+  shownPortals(): Array<{ id: string; col: number; row: number; linked: boolean }> {
+    const portals = this.layout.portals;
+    if (!portals || portals.length === 0) return [];
+    const layouts = this.getLayouts();
+    return portals.map(({ id, col, row }) => ({
+      id,
+      col,
+      row,
+      linked: linkedPortal(layouts, { mapId: this.shownMapId, portalId: id }) !== null,
+    }));
+  }
+
+  /**
+   * Replace the maps beside the main one (a mapsLoaded message): new ones are
+   * built, changed ones rebuilt, and the ones no longer listed dropped — their
+   * characters go to the main map (dropMap). Characters keep their map and
+   * seat through a list that arrives again unchanged.
+   *
+   * @param mainName The main map's name; DEFAULT_MAIN_MAP_NAME when absent.
+   */
+  setExtraMaps(maps: OfficeMap[], mainName?: string): void {
+    const extras = maps.filter((m) => m.id !== MAIN_MAP_ID);
+    const listed = new Set(extras.map((m) => m.id));
+    for (const id of [...this.maps.keys()]) {
+      if (id !== MAIN_MAP_ID && !listed.has(id)) this.dropMap(id);
+    }
+    const main = this.maps.get(MAIN_MAP_ID)!;
+    main.name = mainName ?? DEFAULT_MAIN_MAP_NAME;
+    const ordered = new Map<string, MapRuntime>([[MAIN_MAP_ID, main]]);
+    for (const map of extras) ordered.set(map.id, this.maps.get(map.id) ?? emptyRuntime(map.name));
+    this.maps = ordered;
+    for (const map of extras) {
+      const rt = this.maps.get(map.id)!;
+      rt.name = map.name;
+      const source = JSON.stringify(map.layout);
+      if (rt.source === source) continue;
+      rt.source = source;
+      this.rebuildMap(map.id, map.layout);
+    }
+    for (const listener of this.mapsListeners) listener();
+  }
+
+  /**
+   * Forget map `id`. Whoever stood on it moves: an agent whose seat is on a
+   * map that remains goes to that seat, the others to the main map (a free
+   * seat there, else a walkable tile), the Player to a walkable tile of the
+   * main map. An agent standing elsewhere loses a seat that was on this map.
+   * The main map is shown if this one was.
+   */
+  private dropMap(id: string): void {
+    if (id === MAIN_MAP_ID || !this.maps.has(id)) return;
+    if (this.shownMapId === id) this.setShownMap(MAIN_MAP_ID);
+    this.maps.delete(id);
+    const strays: Character[] = [];
+    for (const ch of this.characters.values()) {
+      const seat = this.seatOf(ch.seatId);
+      if (!seat) ch.seatId = null;
+      if (ch.mapId !== id) continue;
+      ch.mapId = seat ? seat.mapId : MAIN_MAP_ID;
+      if (seat)
+        this.standOn(ch, { col: seat.seat.seatCol, row: seat.seat.seatRow }, seat.seat.facingDir);
+      else strays.push(ch);
+    }
+    this.withMap(MAIN_MAP_ID, () => {
+      for (const ch of strays) {
+        const seatId = takesSeat(ch) ? this.findFreeSeat(ch.directoryName) : null;
+        const seat = seatId ? this.seats.get(seatId) : undefined;
+        if (seatId && seat) {
+          seat.assigned = true;
+          ch.seatId = seatId;
+          this.standOn(ch, { col: seat.seatCol, row: seat.seatRow }, seat.facingDir);
+        } else {
+          this.relocateCharacterToWalkable(ch);
+        }
+      }
+      const player = this.player;
+      if (player && player.mapId === id) {
+        player.mapId = MAIN_MAP_ID;
+        const tile = this.randomWalkableTile();
+        if (tile) this.placePlayer(player, tile);
+      }
+    });
+  }
+
+  /** Put a character at the centre of `tile`, any walk in progress dropped; facing `dir` when given. */
+  private standOn(ch: Character, tile: Tile, dir?: Direction): void {
+    ch.tileCol = tile.col;
+    ch.tileRow = tile.row;
+    ch.x = tile.col * TILE_SIZE + TILE_SIZE / 2;
+    ch.y = tile.row * TILE_SIZE + TILE_SIZE / 2;
+    ch.path = [];
+    ch.moveProgress = 0;
+    if (dir !== undefined) ch.dir = dir;
+  }
+
+  /**
+   * The user picked map `mapId` (the map button): show it. In the camera's
+   * `player` mode (with a Player) the mode goes `free` — the Player is on
+   * another map, and the next frame would otherwise show its map again.
+   * No-op while the map is locked, for an unknown id, or for the shown map.
+   *
+   * @returns `cameraModeChanged`: whether this switched the mode to `free`,
+   *   for the caller to remember it.
+   */
+  showMap(mapId: string): { cameraModeChanged: boolean } {
+    if (this.mapLocked || mapId === this.shownMapId || !this.maps.has(mapId)) {
+      return { cameraModeChanged: false };
+    }
+    this.setShownMap(mapId);
+    if (this.cameraMode !== 'player' || this.player === null) return { cameraModeChanged: false };
+    this.cameraMode = 'free';
+    return { cameraModeChanged: true };
+  }
+
+  /**
+   * Carry a character that just stepped onto a portal of the shown map to the
+   * portal it is linked with: it stands there, facing the way it walked, on
+   * that portal's map. Nothing happens on a tile without a portal, through a
+   * link that is not live (portals.ts linkedPortal), to a destination tile
+   * that is not walkable, or while portals are off (portalsEnabled).
+   *
+   * @returns The map it arrived on, or null when it did not travel.
+   */
+  private throughPortal(ch: Character): string | null {
+    if (!this.portalsEnabled) return null;
+    const portal = portalAt(this.layout, ch.tileCol, ch.tileRow);
+    if (!portal?.to) return null;
+    const dest = linkedPortal(this.getLayouts(), { mapId: ch.mapId, portalId: portal.id });
+    if (!dest) return null;
+    const { col, row } = dest.portal;
+    const open = this.withMap(dest.mapId, () =>
+      isWalkable(col, row, this.tileMap, this.blockedTiles),
+    );
+    if (!open) return null;
+    ch.mapId = dest.mapId;
+    this.standOn(ch, { col, row });
+    return dest.mapId;
+  }
+
+  /**
+   * Run `step` (one frame of a key-steered character on the shown map) and,
+   * when it ended a step on a new tile, take the character through the portal
+   * there. Arriving on a portal is not stepping onto it, so the trip back
+   * needs a step off and on again.
+   *
+   * @returns The map it travelled to, or null.
+   */
+  private steerThroughPortals(ch: Character, step: () => void): string | null {
+    const { tileCol, tileRow } = ch;
+    step();
+    if (ch.tileCol === tileCol && ch.tileRow === tileRow) return null;
+    return this.throughPortal(ch);
+  }
+
+  /**
+   * Bring a working agent back to the map of its seat. Does nothing unless it
+   * is active, has a seat on another map than the one it stands on, and the
+   * keys are not steering it.
+   *
+   * On a seat map that is shown it appears on a portal and walks to its seat:
+   * the walkable portal linked with the map it left, else the first walkable
+   * one, else (no portal) it is seated at once. On a seat map that is not
+   * shown it is seated at once — nothing would walk it there.
+   */
+  private returnHome(ch: Character): void {
+    if (!ch.isActive || ch.isSubagent || ch.id === this.steeredAgentId) return;
+    const home = this.seatOf(ch.seatId);
+    if (!home || home.mapId === ch.mapId) return;
+    const left = ch.mapId;
+    const door =
+      home.mapId === this.shownMapId
+        ? this.withMap(home.mapId, () => {
+            const open = (this.layout.portals ?? []).filter((p) =>
+              isWalkable(p.col, p.row, this.tileMap, this.blockedTiles),
+            );
+            return open.find((p) => p.to?.mapId === left) ?? open[0] ?? null;
+          })
+        : null;
+    ch.mapId = home.mapId;
+    this.forgetSelectionElsewhere();
+    ch.frame = 0;
+    ch.frameTimer = 0;
+    if (door) {
+      // Idle and active: the FSM finds the path to the seat on its next frame.
+      this.standOn(ch, door);
+      ch.state = CharacterState.IDLE;
+      return;
+    }
+    const { seat } = home;
+    this.standOn(ch, { col: seat.seatCol, row: seat.seatRow }, seat.facingDir);
+    ch.state = CharacterState.TYPE;
+  }
+
+  /** Let go of a selected, followed or hovered character that is no longer on the shown map. */
+  private forgetSelectionElsewhere(): void {
+    const elsewhere = (id: number | null): boolean =>
+      id !== null && this.characters.get(id)?.mapId !== this.shownMapId;
+    if (elsewhere(this.selectedAgentId)) this.selectedAgentId = null;
+    if (elsewhere(this.cameraFollowId)) this.cameraFollowId = null;
+    if (elsewhere(this.hoveredAgentId)) this.hoveredAgentId = null;
+  }
+
+  /**
+   * The layout editor opened or closed. While it is open it edits the map on
+   * screen: nothing but its own map row changes that map (mapLocked) and
+   * portals carry no one (portalsEnabled). When it closes with the camera on
+   * the Player, the Player's map comes back — the keys walk the Player, and
+   * the editor may have left another map on screen.
+   */
+  setEditing(editing: boolean): void {
+    this.mapLocked = editing;
+    this.portalsEnabled = !editing;
+    if (!editing) this.setCameraMode(this.cameraMode);
+  }
+
+  /** The main map's layout, whatever map is shown (what Export saves). */
+  getMainLayout(): OfficeLayout {
+    return this.runtimeOf(MAIN_MAP_ID)!.layout;
+  }
+
+  /** Every character of every map, the greeter and the Player included (the e2e snapshot). */
+  getAllCharacters(): Character[] {
+    const chars = Array.from(this.characters.values());
+    if (this.greeter) chars.push(this.greeter);
+    if (this.player) chars.push(this.player);
+    return chars;
+  }
+
+  /**
+   * Rebuild everything derived from map `mapId`'s layout. The other maps and
+   * the characters that neither stand on this map nor have their seat on it
+   * are untouched; the shown map does not change. No-op for an unknown map.
+   *
+   * @param shift Tiles the grid grew by on the left / top: whoever stands on the map moves with it.
+   */
+  rebuildMap(mapId: string, layout: OfficeLayout, shift?: { col: number; row: number }): void {
+    if (!this.maps.has(mapId)) return;
+    this.withMap(mapId, () => this.rebuildActive(layout, shift));
+  }
+
+  /** rebuildMap for the active map. */
+  private rebuildActive(layout: OfficeLayout, shift?: { col: number; row: number }): void {
+    const here = this.activeMapId;
+    // Whose seats this rebuild decides: the characters seated on this map
+    // (wherever they stand) and the seatless ones standing on it.
+    const homed = new Set<number>();
+    for (const ch of this.characters.values()) {
+      const home = this.mapOfSeat(ch.seatId);
+      if (home === here || (home === null && ch.mapId === here)) homed.add(ch.id);
+    }
     this.layout = layout;
     this.tileMap = layoutToTileMap(layout);
     this.seats = layoutToSeats(layout.furniture);
@@ -205,6 +643,7 @@ export class OfficeState {
     // Shift character positions when grid expands left/up
     if (shift && (shift.col !== 0 || shift.row !== 0)) {
       for (const ch of this.characters.values()) {
+        if (ch.mapId !== here) continue;
         ch.tileCol += shift.col;
         ch.tileRow += shift.row;
         ch.x += shift.col * TILE_SIZE;
@@ -234,10 +673,13 @@ export class OfficeState {
 
     // First pass: try to keep characters at their existing seats
     for (const ch of this.characters.values()) {
+      if (!homed.has(ch.id)) continue;
       if (ch.seatId && this.seats.has(ch.seatId)) {
         const seat = this.seats.get(ch.seatId)!;
         if (!seat.assigned) {
           seat.assigned = true;
+          // Out on another map: the seat stays its own, it stays where it is.
+          if (ch.mapId !== here) continue;
           // Snap character to seat position
           ch.tileCol = seat.seatCol;
           ch.tileRow = seat.seatRow;
@@ -254,6 +696,7 @@ export class OfficeState {
 
     // Second pass: assign remaining characters to free seats
     for (const ch of this.characters.values()) {
+      if (!homed.has(ch.id) || ch.mapId !== here) continue;
       if (ch.seatId || !takesSeat(ch)) continue;
       const seatId = this.findFreeSeat(ch.directoryName);
       if (seatId) {
@@ -270,7 +713,8 @@ export class OfficeState {
 
     // Relocate any characters that ended up outside bounds or on non-walkable tiles
     for (const ch of this.characters.values()) {
-      if (ch.seatId) continue; // seated characters are fine
+      if (ch.mapId !== here) continue;
+      if (ch.seatId && homed.has(ch.id)) continue; // seated characters are fine
       if (
         ch.tileCol < 0 ||
         ch.tileCol >= layout.cols ||
@@ -312,7 +756,7 @@ export class OfficeState {
     // The Player moves with a grid that grew left/up, and off a tile the new
     // layout made unwalkable. With no walkable tile left it stays where it is.
     const player = this.player;
-    if (player) {
+    if (player && player.mapId === here) {
       if (shift && (shift.col !== 0 || shift.row !== 0)) {
         this.placePlayer(player, {
           col: player.tileCol + shift.col,
@@ -355,7 +799,8 @@ export class OfficeState {
   spawnPlayer(name: string): void {
     this.playerName = name;
     if (this.player) return;
-    const tile = this.randomWalkableTile();
+    // createPlayer puts it on the main map, whatever map is shown.
+    const tile = this.withMap(MAIN_MAP_ID, () => this.randomWalkableTile());
     if (tile) this.player = createPlayer(tile);
   }
 
@@ -422,7 +867,7 @@ export class OfficeState {
   /** Whether the world point is on the Player's sprite (16×24, anchored bottom-centre, the agents' own hit box). False without a Player. */
   isPlayerAt(worldX: number, worldY: number): boolean {
     const p = this.player;
-    if (!p) return false;
+    if (!p || p.mapId !== this.shownMapId) return false;
     return (
       worldX >= p.x - CHARACTER_HIT_HALF_WIDTH &&
       worldX <= p.x + CHARACTER_HIT_HALF_WIDTH &&
@@ -441,7 +886,7 @@ export class OfficeState {
    */
   clickPlayer(): { cameraModeChanged: boolean } {
     if (this.cameraMode === 'player') return { cameraModeChanged: false };
-    this.cameraMode = 'player';
+    this.setCameraMode('player');
     return { cameraModeChanged: true };
   }
 
@@ -466,6 +911,7 @@ export class OfficeState {
    * Settle who the keys steer this frame: keep, take or release the steered
    * agent. Sub-agents and characters mid spawn/despawn are never steered.
    * Taking one over drops all of its own path but the step in progress.
+   * Letting one go sends it back to its seat's map if it is working (returnHome).
    */
   private resolveSteeredAgent(): void {
     const selected =
@@ -473,6 +919,7 @@ export class OfficeState {
         ? this.characters.get(this.selectedAgentId)
         : undefined;
     const steerable = selected && !selected.isSubagent && selected.matrixEffect === null;
+    const previous = this.steeredAgentId;
     if (!steerable) {
       this.steeredAgentId = null;
     } else if (this.steeredAgentId !== selected.id) {
@@ -482,20 +929,31 @@ export class OfficeState {
         selected.path = selected.path.slice(0, 1);
       }
     }
+    // Let go on another map than its seat's while it works: back to work.
+    if (previous !== null && previous !== this.steeredAgentId) {
+      const released = this.characters.get(previous);
+      if (released) this.returnHome(released);
+    }
   }
 
-  /** Switch the camera between following the Player and ignoring it. Selection is untouched. */
+  /** Switch the camera between following the Player and ignoring it. Back on
+   *  the Player, the office shows the Player's map (a selected agent left on
+   *  another one is let go). Otherwise the selection is untouched. */
   setCameraMode(mode: CameraMode): void {
     this.cameraMode = mode;
+    if (mode === 'player' && this.player) this.setShownMap(this.player.mapId);
   }
 
   /**
    * The character the camera centres on, if any: the Player in `player` mode
-   * (whatever agent is followed, and through touch pans), otherwise the
-   * followed agent. An office without a Player behaves as `free`.
+   * (whatever agent is followed, and through touch pans; none while the
+   * Player is on another map than the one shown), otherwise the followed agent. An office without a Player behaves as `free`.
    */
   cameraFollowTarget(): Character | undefined {
-    if (this.cameraMode === 'player' && this.player) return this.player;
+    if (this.cameraMode === 'player' && this.player) {
+      // On another map (the layout editor is showing one): nothing to centre on.
+      return this.player.mapId === this.shownMapId ? this.player : undefined;
+    }
     return this.cameraFollowId !== null ? this.characters.get(this.cameraFollowId) : undefined;
   }
 
@@ -507,7 +965,7 @@ export class OfficeState {
    */
   cameraFocus(): { x: number; y: number } | null {
     if (this.cameraMode === 'player' && this.player) {
-      return this.greeterCameraTarget ?? this.player;
+      return this.greeterCameraTarget ?? this.cameraFollowTarget() ?? null;
     }
     return this.cameraFollowTarget() ?? this.greeterCameraTarget;
   }
@@ -548,13 +1006,16 @@ export class OfficeState {
   /** Find the area label assigned to a seat's tile, or null. Public for e2e
    *  observability (getAgentSeats hook reads a seated agent's area). */
   seatZone(uid: string): string | null {
-    const seat = this.seats.get(uid);
-    if (!seat) return null;
-    const tiles = this.layout.areaTiles;
-    if (!tiles || tiles.length === 0) return null;
-    const idx = seat.seatRow * this.layout.cols + seat.seatCol;
-    if (idx < 0 || idx >= tiles.length) return null;
-    return tiles[idx] ?? null;
+    const found = this.seatOf(uid);
+    if (!found) return null;
+    const { seat } = found;
+    return this.withMap(found.mapId, () => {
+      const tiles = this.layout.areaTiles;
+      if (!tiles || tiles.length === 0) return null;
+      const idx = seat.seatRow * this.layout.cols + seat.seatCol;
+      if (idx < 0 || idx >= tiles.length) return null;
+      return tiles[idx] ?? null;
+    });
   }
 
   /**
@@ -631,14 +1092,14 @@ export class OfficeState {
     return seat ? seat.facingDir : lead.dir;
   }
 
-  /** Tiles taken, as `col,row` keys: every character's tile, except
+  /** Tiles taken on the active map, as `col,row` keys: every character's tile, except
    *  character `except`'s; with `destinations`, the tile each is walking to
    *  too; and `plus`, when given. */
   private takenTiles(opts: { except?: number; destinations?: boolean; plus?: Tile }): Set<string> {
     const taken = new Set<string>();
     if (opts.plus) taken.add(`${opts.plus.col},${opts.plus.row}`);
     for (const ch of this.characters.values()) {
-      if (ch.id === opts.except) continue;
+      if (ch.id === opts.except || ch.mapId !== this.activeMapId) continue;
       taken.add(`${ch.tileCol},${ch.tileRow}`);
       if (!opts.destinations) continue;
       const end = ch.path[ch.path.length - 1];
@@ -705,29 +1166,44 @@ export class OfficeState {
     // anchor agent, then any free seat. anchorTile resolves to the anchor's SEAT
     // (stable from creation) rather than its live tile, so a teammate placed while
     // the lead is still walking to its seat still clusters around the final seat.
+    //
+    // The seat decides the map the agent appears on: the preferred seat's map,
+    // else the map of the anchor's seat, else the first map (main first) with
+    // a free seat. With no seat anywhere it stands on the anchor's map, or the
+    // main one.
     const anchor = nearAgentId !== undefined ? this.characters.get(nearAgentId) : undefined;
-    const anchorAt = anchorTile(anchor, this.seats);
+    const anchorMap = anchor ? (this.mapOfSeat(anchor.seatId) ?? anchor.mapId) : null;
+    let mapId: string = anchorMap ?? MAIN_MAP_ID;
     let seatId: string | null = null;
-    if (preferredSeatId && this.seats.has(preferredSeatId)) {
-      const seat = this.seats.get(preferredSeatId)!;
-      if (!seat.assigned) {
-        seatId = preferredSeatId;
-      }
+    const preferred = preferredSeatId ? this.seatOf(preferredSeatId) : null;
+    if (preferredSeatId && preferred && !preferred.seat.assigned) {
+      seatId = preferredSeatId;
+      mapId = preferred.mapId;
     }
-    if (!seatId && anchorAt) {
-      seatId = closestFreeSeat(this.seats, anchorAt.col, anchorAt.row);
+    if (!seatId && anchor && anchorMap) {
+      seatId = this.withMap(anchorMap, () => {
+        const at = anchorTile(anchor, this.seats);
+        return at ? closestFreeSeat(this.seats, at.col, at.row) : null;
+      });
     }
     if (!seatId) {
-      seatId = this.findFreeSeat(directoryName);
+      for (const candidate of this.maps.keys()) {
+        const free = this.withMap(candidate, () => this.findFreeSeat(directoryName));
+        if (!free) continue;
+        seatId = free;
+        mapId = candidate;
+        break;
+      }
     }
 
-    let ch: Character;
-    if (seatId) {
-      const seat = this.seats.get(seatId)!;
-      seat.assigned = true;
-      ch = createCharacter(id, palette, seatId, seat, repeat);
-    } else {
+    const ch = this.withMap(mapId, () => {
+      if (seatId) {
+        const seat = this.seats.get(seatId)!;
+        seat.assigned = true;
+        return createCharacter(id, palette, seatId, seat, repeat);
+      }
       // No seats — teammates spawn beside their anchor, others at a random walkable tile
+      const anchorAt = mapId === anchorMap ? anchorTile(anchor, this.seats) : undefined;
       let spawn = anchorAt ? this.closestFreeWalkableTile(anchorAt.col, anchorAt.row) : null;
       if (!spawn) {
         spawn =
@@ -735,17 +1211,21 @@ export class OfficeState {
             ? this.walkableTiles[Math.floor(Math.random() * this.walkableTiles.length)]
             : { col: 1, row: 1 };
       }
-      ch = createCharacter(id, palette, null, null, repeat);
-      ch.x = spawn.col * TILE_SIZE + TILE_SIZE / 2;
-      ch.y = spawn.row * TILE_SIZE + TILE_SIZE / 2;
-      ch.tileCol = spawn.col;
-      ch.tileRow = spawn.row;
-    }
+      const seatless = createCharacter(id, palette, null, null, repeat);
+      seatless.x = spawn.col * TILE_SIZE + TILE_SIZE / 2;
+      seatless.y = spawn.row * TILE_SIZE + TILE_SIZE / 2;
+      seatless.tileCol = spawn.col;
+      seatless.tileRow = spawn.row;
+      return seatless;
+    });
+    ch.mapId = mapId;
 
     if (directoryName) {
       ch.directoryName = directoryName;
     }
-    if (!skipSpawnEffect) {
+    // The effect runs only where it is seen: a map that is not shown stands
+    // still, and a frozen effect would hide the agent until someone looked.
+    if (!skipSpawnEffect && mapId === this.shownMapId) {
       startMatrixEffect(ch, 'spawn');
     }
     this.characters.set(id, ch);
@@ -768,9 +1248,9 @@ export class OfficeState {
       if (this.greeter.matrixEffect === 'despawn') startMatrixEffect(this.greeter, 'spawn');
       return;
     }
-    const spawn = this.closestFreeWalkableTile(
-      GREETER_TILE_MARGIN,
-      this.layout.rows - 1 - GREETER_TILE_MARGIN,
+    // On the main map, like every first-run step (createCharacter puts it there).
+    const spawn = this.withMap(MAIN_MAP_ID, () =>
+      this.closestFreeWalkableTile(GREETER_TILE_MARGIN, this.layout.rows - 1 - GREETER_TILE_MARGIN),
     );
     if (!spawn) return; // no walkable tile — IntroBubble falls back to a fixed panel
     const ch = createCharacter(GREETER_ID, 0, null, null, 0);
@@ -820,12 +1300,26 @@ export class OfficeState {
     this.cancelGreeterCamera();
   }
 
-  /** Select an agent's character and have the camera follow it — what a card
-   *  tap does to the office. No-op for an agent with no character. */
-  selectAndFollow(id: number): void {
-    if (!this.characters.has(id)) return;
+  /**
+   * Select an agent's character and have the camera follow it — what a card
+   * tap does to the office. An agent on another map brings its map on screen
+   * first (showMap), unless `switchMap` is false or the map is locked: then
+   * it is left unselected. No-op for an agent with no character.
+   *
+   * @returns `cameraModeChanged`: whether showing its map took the camera off
+   *   the Player (mode `free`), for the caller to remember it.
+   */
+  selectAndFollow(id: number, opts?: { switchMap?: boolean }): { cameraModeChanged: boolean } {
+    const ch = this.characters.get(id);
+    if (!ch) return { cameraModeChanged: false };
+    let cameraModeChanged = false;
+    if (ch.mapId !== this.shownMapId) {
+      if (opts?.switchMap === false || this.mapLocked) return { cameraModeChanged: false };
+      cameraModeChanged = this.showMap(ch.mapId).cameraModeChanged;
+    }
     this.selectedAgentId = id;
     this.cameraFollowId = id;
+    return { cameraModeChanged };
   }
 
   /** The agent that owns `id`'s terminal: a sub-agent's parent, else itself. */
@@ -840,11 +1334,15 @@ export class OfficeState {
     // Give the seat up at once: a departing character holds none, so nothing
     // (a layout rebuild included) can mark it taken again during the effect.
     if (ch.seatId) {
-      const seat = this.seats.get(ch.seatId);
-      if (seat) seat.assigned = false;
+      this.releaseSeat(ch.seatId);
       ch.seatId = null;
     }
     this.forgetSelection(id);
+    // On a map that is not shown nothing advances the effect: gone at once.
+    if (ch.mapId !== this.shownMapId) {
+      this.characters.delete(id);
+      return;
+    }
     // Start despawn animation instead of immediate delete
     startMatrixEffect(ch, 'despawn');
     ch.bubbleType = null;
@@ -874,8 +1372,8 @@ export class OfficeState {
       ch.repeat = repeat ?? 0;
     }
     if (seatId !== undefined && seatId !== ch.seatId) {
-      const seat = this.seats.get(seatId);
-      if (seat && !seat.assigned) this.reassignSeat(agentId, seatId);
+      const found = this.seatOf(seatId);
+      if (found && !found.seat.assigned) this.reassignSeat(agentId, seatId);
     }
   }
 
@@ -889,21 +1387,26 @@ export class OfficeState {
     }
   }
 
-  /** Reassign an agent from their current seat to a new seat */
+  /** Reassign an agent from their current seat to a new seat (on any map). An
+   *  agent standing on another map than the seat's gets the seat and stays
+   *  where it is. */
   reassignSeat(agentId: number, seatId: string): void {
     const ch = this.characters.get(agentId);
     if (!ch) return;
     // Unassign old seat
-    if (ch.seatId) {
-      const old = this.seats.get(ch.seatId);
-      if (old) old.assigned = false;
-    }
+    if (ch.seatId) this.releaseSeat(ch.seatId);
     // Assign new seat
-    const seat = this.seats.get(seatId);
-    if (!seat || seat.assigned) return;
-    seat.assigned = true;
+    const found = this.seatOf(seatId);
+    if (!found || found.seat.assigned) return;
+    found.seat.assigned = true;
     ch.seatId = seatId;
-    // Pathfind to new seat (unblock own seat tile for this query)
+    if (found.mapId !== ch.mapId) return;
+    this.withMap(ch.mapId, () => this.walkToSeat(ch, found.seat));
+  }
+
+  /** Walk a character to `seat` on the active map, or sit it down when it is already there. */
+  private walkToSeat(ch: Character, seat: Seat): void {
+    // Pathfind to the seat (unblock own seat tile for this query)
     const path = this.withOwnSeatUnblocked(ch, () =>
       findPath(ch.tileCol, ch.tileRow, seat.seatCol, seat.seatRow, this.tileMap, this.blockedTiles),
     );
@@ -937,68 +1440,56 @@ export class OfficeState {
     const teammate = this.characters.get(teammateId);
     const lead = this.characters.get(leadId);
     if (!teammate || !lead) return;
-    const anchorAt = anchorTile(lead, this.seats);
-    if (!anchorAt) return;
-    const target = closestFreeSeat(this.seats, anchorAt.col, anchorAt.row);
-    if (!target || target === teammate.seatId) return;
-    const targetSeat = this.seats.get(target)!;
-    const targetDist =
-      Math.abs(targetSeat.seatCol - anchorAt.col) + Math.abs(targetSeat.seatRow - anchorAt.row);
-    const currentSeat = teammate.seatId ? this.seats.get(teammate.seatId) : undefined;
-    const currentDist = currentSeat
-      ? Math.abs(currentSeat.seatCol - anchorAt.col) + Math.abs(currentSeat.seatRow - anchorAt.row)
-      : Infinity;
-    if (targetDist < currentDist) {
-      this.reassignSeat(teammateId, target);
-    }
+    // On the map of the lead's seat: a seat of another map is never closer.
+    const target = this.withMap(this.mapOfSeat(lead.seatId) ?? lead.mapId, () => {
+      const anchorAt = anchorTile(lead, this.seats);
+      if (!anchorAt) return null;
+      const free = closestFreeSeat(this.seats, anchorAt.col, anchorAt.row);
+      if (!free || free === teammate.seatId) return null;
+      const targetSeat = this.seats.get(free)!;
+      const targetDist =
+        Math.abs(targetSeat.seatCol - anchorAt.col) + Math.abs(targetSeat.seatRow - anchorAt.row);
+      const currentSeat = teammate.seatId ? this.seats.get(teammate.seatId) : undefined;
+      const currentDist = currentSeat
+        ? Math.abs(currentSeat.seatCol - anchorAt.col) +
+          Math.abs(currentSeat.seatRow - anchorAt.row)
+        : Infinity;
+      return targetDist < currentDist ? free : null;
+    });
+    if (target) this.reassignSeat(teammateId, target);
   }
 
-  /** Send an agent back to their currently assigned seat */
+  /** Send an agent back to their currently assigned seat. No-op while it
+   *  stands on another map than its seat's. */
   sendToSeat(agentId: number): void {
     const ch = this.characters.get(agentId);
-    if (!ch || !ch.seatId) return;
-    const seat = this.seats.get(ch.seatId);
-    if (!seat) return;
-    const path = this.withOwnSeatUnblocked(ch, () =>
-      findPath(ch.tileCol, ch.tileRow, seat.seatCol, seat.seatRow, this.tileMap, this.blockedTiles),
-    );
-    if (path.length > 0) {
+    if (!ch) return;
+    const found = this.seatOf(ch.seatId);
+    if (!found || found.mapId !== ch.mapId) return;
+    this.withMap(ch.mapId, () => this.walkToSeat(ch, found.seat));
+  }
+
+  /** Walk an agent to an arbitrary walkable tile of the map it stands on (right-click command) */
+  walkToTile(agentId: number, col: number, row: number): boolean {
+    const ch = this.characters.get(agentId);
+    if (!ch || ch.isSubagent) return false;
+    return this.withMap(ch.mapId, () => {
+      if (!isWalkable(col, row, this.tileMap, this.blockedTiles)) {
+        // Also allow walking to own seat tile (blocked for others but not self)
+        const key = this.ownSeatKey(ch);
+        if (!key || key !== `${col},${row}`) return false;
+      }
+      const path = this.withOwnSeatUnblocked(ch, () =>
+        findPath(ch.tileCol, ch.tileRow, col, row, this.tileMap, this.blockedTiles),
+      );
+      if (path.length === 0) return false;
       ch.path = path;
       ch.moveProgress = 0;
       ch.state = CharacterState.WALK;
       ch.frame = 0;
       ch.frameTimer = 0;
-    } else {
-      // Already at seat — sit down
-      ch.state = CharacterState.TYPE;
-      ch.dir = seat.facingDir;
-      ch.frame = 0;
-      ch.frameTimer = 0;
-      if (!ch.isActive) {
-        ch.seatTimer = INACTIVE_SEAT_TIMER_MIN_SEC + Math.random() * INACTIVE_SEAT_TIMER_RANGE_SEC;
-      }
-    }
-  }
-
-  /** Walk an agent to an arbitrary walkable tile (right-click command) */
-  walkToTile(agentId: number, col: number, row: number): boolean {
-    const ch = this.characters.get(agentId);
-    if (!ch || ch.isSubagent) return false;
-    if (!isWalkable(col, row, this.tileMap, this.blockedTiles)) {
-      // Also allow walking to own seat tile (blocked for others but not self)
-      const key = this.ownSeatKey(ch);
-      if (!key || key !== `${col},${row}`) return false;
-    }
-    const path = this.withOwnSeatUnblocked(ch, () =>
-      findPath(ch.tileCol, ch.tileRow, col, row, this.tileMap, this.blockedTiles),
-    );
-    if (path.length === 0) return false;
-    ch.path = path;
-    ch.moveProgress = 0;
-    ch.state = CharacterState.WALK;
-    ch.frame = 0;
-    ch.frameTimer = 0;
-    return true;
+      return true;
+    });
   }
 
   /** Create a sub-agent character with the parent's palette. Returns the sub-agent ID. */
@@ -1012,22 +1503,28 @@ export class OfficeState {
     const repeat = parentCh ? parentCh.repeat : 0;
 
     // Spawn on the free walkable tile closest to the parent's seat (or to the
-    // parent, when it has none) — where the helper will stay.
-    const home = anchorTile(parentCh, this.seats) ?? { col: 0, row: 0 };
-    let spawn = home;
-    if (this.walkableTiles.length > 0) {
-      spawn =
-        this.closestTile(this.takenTiles({ plus: home }), ringsAround(home)) ??
-        this.walkableTiles[0];
-    }
+    // parent, when it has none) — where the helper will stay. That is on the
+    // map of the parent's seat, wherever the parent stands right now.
+    const mapId = parentCh ? (this.mapOfSeat(parentCh.seatId) ?? parentCh.mapId) : this.shownMapId;
+    const { spawn, facing } = this.withMap(mapId, () => {
+      const home = anchorTile(parentCh, this.seats) ?? { col: 0, row: 0 };
+      let tile = home;
+      if (this.walkableTiles.length > 0) {
+        tile =
+          this.closestTile(this.takenTiles({ plus: home }), ringsAround(home)) ??
+          this.walkableTiles[0];
+      }
+      return { spawn: tile, facing: this.helperFacing(parentCh) };
+    });
 
     const ch = createCharacter(id, palette, null, null, repeat);
+    ch.mapId = mapId;
     ch.x = spawn.col * TILE_SIZE + TILE_SIZE / 2;
     ch.y = spawn.row * TILE_SIZE + TILE_SIZE / 2;
     ch.tileCol = spawn.col;
     ch.tileRow = spawn.row;
     // Face the same direction as the parent agent
-    ch.dir = this.helperFacing(parentCh) ?? ch.dir;
+    ch.dir = facing ?? ch.dir;
     ch.isSubagent = true;
     ch.parentAgentId = parentAgentId;
     const spot = this.resyncSubagentSpots.get(key);
@@ -1035,7 +1532,8 @@ export class OfficeState {
       // Re-created by a resync replay: it never left, so no spawn effect.
       this.resyncSubagentSpots.delete(key);
       Object.assign(ch, spot);
-    } else {
+    } else if (mapId === this.shownMapId) {
+      // Only where it is seen: nothing advances an effect on a map that is not shown.
       startMatrixEffect(ch, 'spawn');
     }
     this.characters.set(id, ch);
@@ -1059,13 +1557,15 @@ export class OfficeState {
         this.subagentMeta.delete(id);
         return;
       }
-      if (ch.seatId) {
-        const seat = this.seats.get(ch.seatId);
-        if (seat) seat.assigned = false;
+      if (ch.seatId) this.releaseSeat(ch.seatId);
+      if (ch.mapId !== this.shownMapId) {
+        // Nothing advances the effect on a map that is not shown: gone at once.
+        this.characters.delete(id);
+      } else {
+        // Start despawn animation — keep character in map for rendering
+        startMatrixEffect(ch, 'despawn');
+        ch.bubbleType = null;
       }
-      // Start despawn animation — keep character in map for rendering
-      startMatrixEffect(ch, 'despawn');
-      ch.bubbleType = null;
     }
     // Clean up tracking maps immediately so keys don't collide
     this.subagentIdMap.delete(key);
@@ -1087,10 +1587,7 @@ export class OfficeState {
         const { x, y, tileCol, tileRow, dir } = ch;
         this.resyncSubagentSpots.set(key, { x, y, tileCol, tileRow, dir });
       }
-      if (ch?.seatId) {
-        const seat = this.seats.get(ch.seatId);
-        if (seat) seat.assigned = false;
-      }
+      if (ch?.seatId) this.releaseSeat(ch.seatId);
       this.characters.delete(id);
       this.forgetSelection(id);
     }
@@ -1112,13 +1609,15 @@ export class OfficeState {
             toRemove.push(key);
             continue;
           }
-          if (ch.seatId) {
-            const seat = this.seats.get(ch.seatId);
-            if (seat) seat.assigned = false;
+          if (ch.seatId) this.releaseSeat(ch.seatId);
+          if (ch.mapId !== this.shownMapId) {
+            // Nothing advances the effect on a map that is not shown: gone at once.
+            this.characters.delete(id);
+          } else {
+            // Start despawn animation
+            startMatrixEffect(ch, 'despawn');
+            ch.bubbleType = null;
           }
-          // Start despawn animation
-          startMatrixEffect(ch, 'despawn');
-          ch.bubbleType = null;
         }
         this.subagentMeta.delete(id);
         this.forgetSelection(id);
@@ -1149,6 +1648,7 @@ export class OfficeState {
         ch.path = [];
         ch.moveProgress = 0;
       }
+      if (active) this.returnHome(ch);
       this.rebuildFurnitureInstances();
     }
   }
@@ -1172,6 +1672,7 @@ export class OfficeState {
   private litWorkstations(): Set<string> {
     const lit = new Set<string>();
     for (const ch of this.characters.values()) {
+      if (ch.mapId !== this.activeMapId) continue;
       if (!ch.isActive || !ch.seatId || ch.state !== CharacterState.TYPE || ch.matrixEffect) {
         continue;
       }
@@ -1345,7 +1846,7 @@ export class OfficeState {
    * - Pets in runtime but not in layout → remove.
    * - Pets in both → keep existing runtime state (position, FSM).
    *
-   * Called from constructor and rebuildFromLayout. Always runs AFTER walkableTiles
+   * Called from constructor and rebuildActive. Always runs AFTER walkableTiles
    * is populated.
    */
   private rebuildPetsFromLayout(layout: OfficeLayout): void {
@@ -1449,15 +1950,25 @@ export class OfficeState {
     // held key in the camera's player mode, standing (after the step in
     // progress) while the keys steer an agent instead.
     this.resolveSteeredAgent();
-    if (this.player) {
+    // The map a portal trip of this frame brings on screen, shown once the
+    // frame's updates are done (they run against the map shown now).
+    let showNext: string | null = null;
+    if (this.player) this.player.keysFocus = this.cameraMode === 'player';
+    if (this.player && this.player.mapId === this.shownMapId) {
       tickBlink(this.player, dt, false);
-      this.player.keysFocus = this.cameraMode === 'player';
       const dir = this.keysSteerAgents() ? null : this.heldDir;
-      updatePlayer(this.player, dt, dir, this.tileMap, this.blockedTiles);
+      const player = this.player;
+      const arrivedOn = this.steerThroughPortals(player, () =>
+        updatePlayer(player, dt, dir, this.tileMap, this.blockedTiles),
+      );
+      // The office shows the map of whoever the camera is on.
+      if (arrivedOn && this.cameraMode === 'player') showNext = arrivedOn;
     }
 
+    // Only the shown map runs: characters and pets of the others stand still.
     const toDelete: number[] = [];
     for (const ch of this.characters.values()) {
+      if (ch.mapId !== this.shownMapId) continue;
       tickBlink(ch, dt, ch.state === CharacterState.TYPE);
       const effect = advanceMatrixEffect(ch, dt);
       if (effect !== 'none') {
@@ -1467,9 +1978,12 @@ export class OfficeState {
 
       if (ch.id === this.steeredAgentId) {
         // Taken over by the keys: its own seat stays walkable for it.
-        this.withOwnSeatUnblocked(ch, () =>
-          updatePlayer(ch, dt, this.heldDir, this.tileMap, this.blockedTiles),
+        const arrivedOn = this.steerThroughPortals(ch, () =>
+          this.withOwnSeatUnblocked(ch, () =>
+            updatePlayer(ch, dt, this.heldDir, this.tileMap, this.blockedTiles),
+          ),
         );
+        if (arrivedOn) showNext = arrivedOn;
       } else if (ch.isSubagent) {
         const lead = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
         // Helpers gather around the lead's seat, not the lead: an idle lead
@@ -1504,14 +2018,16 @@ export class OfficeState {
     for (const id of toDelete) {
       this.characters.delete(id);
     }
+    if (showNext) this.setShownMap(showNext);
 
     // A PC turns on when its agent sits down to work, not when the turn starts.
     const lit = this.litWorkstations();
     if (!sameSet(lit, this.litPcs)) this.rebuildFurnitureInstances(lit);
 
     // ── Pet FSM ────────────────────────────────────────────────
+    const around = this.pets.length > 0 ? this.charactersHere() : this.characters;
     for (const pet of this.pets) {
-      updatePet(pet, dt, this.walkableTiles, this.characters, this.tileMap, this.blockedTiles);
+      updatePet(pet, dt, this.walkableTiles, around, this.tileMap, this.blockedTiles);
 
       // Tick heart bubble timer (mirrors character waiting-bubble pattern)
       if (pet.bubbleType) {
@@ -1540,22 +2056,33 @@ export class OfficeState {
     return seats;
   }
 
-  /** Everything the renderer draws: the agents plus, while the first-run ask
-   *  is up, the consent greeter, plus the Player. This is the ONE place the
+  /** Everything the renderer draws: the shown map's agents plus, while the
+   *  first-run ask is up, the consent greeter, plus the Player (each only while it is on that map). This is the ONE place the
    *  greeter and the Player join the agents — every other consumer reads
    *  `characters` and gets agents only. */
   getCharacters(): Character[] {
-    const chars = Array.from(this.characters.values());
-    if (this.greeter) chars.push(this.greeter);
-    if (this.player) chars.push(this.player);
+    const here = (ch: Character): boolean => ch.mapId === this.shownMapId;
+    const chars = Array.from(this.characters.values()).filter(here);
+    if (this.greeter && here(this.greeter)) chars.push(this.greeter);
+    if (this.player && here(this.player)) chars.push(this.player);
     return chars;
   }
 
-  /** Get character at pixel position (for hit testing). Returns id or null.
+  /** The agents on the shown map, by id (the pets' neighbours; the selection the canvas outlines). */
+  charactersHere(): Map<number, Character> {
+    if (this.maps.size === 1) return this.characters;
+    const here = new Map<number, Character>();
+    for (const [id, ch] of this.characters) if (ch.mapId === this.shownMapId) here.set(id, ch);
+    return here;
+  }
+
+  /** Get the shown map's character at pixel position (for hit testing). Returns id or null.
    *  Agents only: clicks pass straight through the consent greeter, which is
    *  a prop, not something to select or follow. */
   getCharacterAt(worldX: number, worldY: number): number | null {
-    const chars = Array.from(this.characters.values()).sort((a, b) => b.y - a.y);
+    const chars = Array.from(this.characters.values())
+      .filter((ch) => ch.mapId === this.shownMapId)
+      .sort((a, b) => b.y - a.y);
     for (const ch of chars) {
       // Skip characters that are despawning
       if (ch.matrixEffect === 'despawn') continue;

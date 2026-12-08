@@ -2,6 +2,7 @@ import type { ColorValue } from './components/ui/types.js';
 import { OfficeState } from './office/engine/officeState.js';
 import { isGhostHeadlessAgentsEnabled } from './office/engine/renderer.js';
 import { carpetJunctionCase } from './office/sprites/carpetTiles.js';
+import { TILE_SIZE } from './office/types.js';
 
 declare global {
   interface Window {
@@ -17,6 +18,8 @@ declare global {
         isGreeter?: boolean;
         /** The Player (the character the user steers), not an agent. */
         isPlayer?: boolean;
+        /** The map the character stands on ("main" for the first one). */
+        mapId: string;
         /** The tile it stands on (the one it left, while mid-step). */
         tileCol: number;
         tileRow: number;
@@ -28,6 +31,10 @@ declare global {
       getCameraFollowId?: () => number | null;
       /** The camera's mode: following the Player, or free. */
       getCameraMode?: () => 'player' | 'free';
+      /** The id of the map the office shows. */
+      getShownMapId?: () => string;
+      /** Stand the Player on a tile of the shown map (e2e only: the Player spawns on a random tile). */
+      setPlayerTile?: (col: number, row: number) => void;
       /** Effective "Display headless as ghosts" setting the renderer is using. */
       getGhostHeadlessAgents?: () => boolean;
       // ── Carpet + Areas observability (added for carpet/areas e2e) ──
@@ -152,10 +159,12 @@ export function installTestHooks(officeStateRef: { current: OfficeState | null }
   hooks.getCharacters = () => {
     const os = officeStateRef.current;
     if (!os) return [];
-    // getCharacters(), not `characters`: e2e asserts on the consent greeter,
-    // which lives outside the agent map and joins only at the render seam.
-    return os.getCharacters().map((ch) => ({
+    // getAllCharacters(), not `characters`: e2e asserts on the consent greeter,
+    // which lives outside the agent map. Every map's characters, each with
+    // its mapId: a character the office is not showing still exists.
+    return os.getAllCharacters().map((ch) => ({
       id: ch.id,
+      mapId: ch.mapId,
       matrixEffect: ch.matrixEffect,
       agentName: ch.agentName,
       bubbleType: ch.bubbleType,
@@ -177,6 +186,21 @@ export function installTestHooks(officeStateRef: { current: OfficeState | null }
   hooks.getCameraFollowId = () => officeStateRef.current?.cameraFollowId ?? null;
 
   hooks.getCameraMode = () => officeStateRef.current?.cameraMode ?? 'free';
+
+  hooks.getShownMapId = () => officeStateRef.current?.shownMapId ?? '';
+
+  hooks.setPlayerTile = (col, row) => {
+    const os = officeStateRef.current;
+    const player = os?.player;
+    if (!os || !player) return;
+    player.mapId = os.shownMapId;
+    player.tileCol = col;
+    player.tileRow = row;
+    player.x = col * TILE_SIZE + TILE_SIZE / 2;
+    player.y = row * TILE_SIZE + TILE_SIZE / 2;
+    player.path = [];
+    player.moveProgress = 0;
+  };
 
   hooks.selectAgent = (id) => {
     const os = officeStateRef.current;

@@ -124,6 +124,14 @@ _Avoid_: avatar, user character
 What the office camera does about the Player, and whom the direction keys steer: _following_ the Player wherever the keys walk it, or _free_ — the camera panned by hand or following a clicked agent, the keys walking the selected agent's character instead (the Player stands still). Chosen with a button by the zoom buttons — a click on an agent's character also switches to free, taking that agent over, and a click on the Player switches back to following — and remembered per browser.
 _Avoid_: user mode, god mode, third person
 
+**Map**:
+One layout of the office among several: its own floor, furniture, seats and pets. The office shows one map at a time; a character stands on exactly one. The first map — the **main map** — is the office every installation has, where new agents are seated, and it is never deleted.
+_Avoid_: room, level, scene, floor (a floor is a tile)
+
+**Portal**:
+A floor tile that carries whoever steps onto it to the portal it is linked with, on another map. Two portals are linked as a pair, each leading to the other; an unlinked one is plain floor. Only the Player and an agent the direction keys steer travel — agents walking on their own, Sub-agents and pets never do.
+_Avoid_: door, teleporter, exit, warp
+
 ## Agent Status
 
 **Active**:

@@ -27,6 +27,7 @@ export type ServerMessage =
   | AgentContextUsage
   | AgentTitle
   | LayoutLoaded
+  | MapsLoaded
   | FurnitureAssetsLoaded
   | CharacterProfilesLoaded
   | RecentCharactersLoaded
@@ -64,6 +65,9 @@ export type ClientMessage =
   | CloseAgent
   | SaveAgentSeats
   | SaveLayout
+  | SaveMap
+  | SetMapName
+  | RemoveMap
   | SaveCharacterProfiles
   | SetSoundEnabled
   | SetLastSeenVersion
@@ -228,6 +232,18 @@ export interface LayoutLoaded {
   type: 'layoutLoaded';
   layout: Record<string, any> | null;
   wasReset?: boolean;
+}
+
+export interface MapsLoaded {
+  type: 'mapsLoaded';
+  maps: OfficeMap[];
+  mainName?: string;
+}
+
+export interface OfficeMap {
+  id: string;
+  name: string;
+  layout: Record<string, any>;
 }
 
 export interface FurnitureAssetsLoaded {
@@ -572,6 +588,24 @@ export interface SeatAssignment {
 export interface SaveLayout {
   type: 'saveLayout';
   layout: Record<string, any>;
+}
+
+export interface SaveMap {
+  type: 'saveMap';
+  id: string;
+  name: string;
+  layout: Record<string, any>;
+}
+
+export interface SetMapName {
+  type: 'setMapName';
+  id: string;
+  name: string;
+}
+
+export interface RemoveMap {
+  type: 'removeMap';
+  id: string;
 }
 
 export interface SaveCharacterProfiles {

@@ -27,6 +27,14 @@ export interface SeedCarpetTile {
   variant: number;
 }
 
+/** A portal of a seeded layout. A link works once both ends point at each other. */
+export interface SeedPortal {
+  id: string;
+  col: number;
+  row: number;
+  to?: { mapId: string; portalId: string };
+}
+
 export interface SeedLayoutOptions {
   cols?: number;
   rows?: number;
@@ -37,6 +45,8 @@ export interface SeedLayoutOptions {
   areaTiles?: SeedAreaTile[];
   /** Sparse carpet tiles; expanded to a full parallel array (default colors). */
   carpetTiles?: SeedCarpetTile[];
+  /** Portals of this map; `to` names the portal of another map it is linked with. */
+  portals?: SeedPortal[];
 }
 
 /**
@@ -76,8 +86,21 @@ export function buildSeedLayout(opts: SeedLayoutOptions = {}): Record<string, un
     }
     layout.carpetTiles = carpetTiles;
   }
+  if (opts.portals) {
+    layout.portals = opts.portals;
+  }
 
   return layout;
+}
+
+/**
+ * Build the contents of `~/.pixel-agents/maps.json` — the maps beside the main
+ * one (which is layout.json, id "main") — for `standaloneOptions.seedMaps`.
+ */
+export function buildSeedMaps(
+  maps: Array<{ id: string; name: string; layout: Record<string, unknown> }>,
+): Record<string, unknown> {
+  return { version: 1, maps };
 }
 
 /**
