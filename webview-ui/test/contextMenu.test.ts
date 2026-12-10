@@ -5,7 +5,11 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { BROWSER_MENU_SELECTOR, CONTEXT_MENU_MARGIN_PX } from '../src/constants.js';
+import {
+  BROWSER_MENU_SELECTOR,
+  CONTEXT_MENU_MARGIN_PX,
+  NON_TEXT_INPUT_TYPES,
+} from '../src/constants.js';
 import { keepsBrowserMenu, placeMenu } from '../src/contextMenu/contextMenuRules.js';
 import {
   contextMenu,
@@ -57,9 +61,12 @@ describe('keepsBrowserMenu', () => {
     expect(keepsBrowserMenu({})).toBe(false);
   });
 
-  it('names text inputs, editable content and the terminal', () => {
-    for (const part of ['input', 'textarea', '[contenteditable="true"]', '.xterm']) {
-      expect(BROWSER_MENU_SELECTOR.split(', ')).toContain(part);
+  it('names text inputs, editable content and the terminal, not sliders or pickers', () => {
+    expect(BROWSER_MENU_SELECTOR).toBe(
+      `input:not(${NON_TEXT_INPUT_TYPES.map((t) => `[type="${t}"]`).join(', ')}), textarea, [contenteditable="true"], .xterm`,
+    );
+    for (const type of ['range', 'color', 'checkbox', 'radio', 'file']) {
+      expect(NON_TEXT_INPUT_TYPES).toContain(type);
     }
   });
 });

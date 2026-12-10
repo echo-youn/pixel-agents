@@ -333,11 +333,51 @@ test.describe('Standalone / conversation sidebar', () => {
     await sidebar.getByText('By Directory').click({ button: 'right' });
     await expect(menu).toHaveCount(0);
 
+    // The browser's own menu is blocked there, and kept inside a text field.
+    const blocked = (testId: string) =>
+      page.getByTestId(testId).evaluate((el) => {
+        const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        el.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+    expect(await blocked('recent-conversations')).toBe(true);
+    await sidebar.getByTestId('conversations-see-all').click();
+    expect(await blocked('conversation-search-input')).toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('conversation-search')).toBeHidden();
+
     // Hide, from the menu.
     await recent.first().click({ button: 'right' });
     await menu.getByRole('menuitem', { name: 'Hide' }).click();
     await expect(menu).toHaveCount(0);
     await expect(recent.first()).toContainText('Chat 7');
+  });
+
+  test('a right-click launches from a Directory row and closes an agent from its card @area:standalone', async ({
+    page,
+    standalone,
+  }) => {
+    await setSettings(page, { alwaysShowLabels: true });
+    await arrangeNextClaudeInvocation(
+      standalone.tmpHome,
+      claudeScenario('launched from the menu').holdOpenFor(60_000).build(),
+    );
+    const menu = page.getByTestId('context-menu');
+
+    // The host's Directory: Launch only (Edit is for the user's own rows).
+    await page.getByRole('button', { name: 'New agent' }).click();
+    await getLaunchDrawer(page)
+      .getByRole('button', { name: path.basename(standalone.workspaceDir), exact: true })
+      .click({ button: 'right' });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Launch']);
+    await menu.getByRole('menuitem', { name: 'Launch' }).click();
+    await expectOverlayCount(page, 1);
+
+    // Its card: the card's press and its ×.
+    await page.getByTitle(/^Agent \d+$/).click({ button: 'right' });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Open terminal', 'Close agent']);
+    await menu.getByRole('menuitem', { name: 'Close agent' }).click();
+    await expectOverlayCount(page, 0);
   });
 
   test('a Directory added or deleted gains or loses its section at once, no reload @area:standalone', async ({
