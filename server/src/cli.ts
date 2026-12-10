@@ -23,6 +23,7 @@ import {
   logTail,
   serverLogFile,
   startBackgroundServer,
+  stopServers,
 } from './backgroundStart.js';
 import { getCharacterProfiles, watchCharacterProfiles } from './characterProfilesPersistence.js';
 import type { AssetCache, ReloadAssetsSideEffect } from './clientMessageHandler.js';
@@ -88,6 +89,8 @@ export interface CliArgs {
   /** --background: start the server as a process of its own, detached from
    *  this terminal, print where it runs and exit (backgroundStart.ts). */
   background: boolean;
+  /** --stop: stop the running standalone server(s) and exit, starting nothing. */
+  stop: boolean;
 }
 
 /** Thrown by parseArgs on an invalid --port. Kept separate from process.exit so
@@ -103,6 +106,7 @@ export function parseArgs(argv: string[]): CliArgs {
     rotateToken: false,
     ptyHost: false,
     background: false,
+    stop: false,
   };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--port' || argv[i] === '-p') {
@@ -147,6 +151,8 @@ export function parseArgs(argv: string[]): CliArgs {
       args.ptyHost = true;
       args.ptyHostSocket = path.resolve(raw);
       i++;
+    } else if (argv[i] === '--stop') {
+      args.stop = true;
     } else if (argv[i] === '--background') {
       args.background = true;
     } else if (argv[i] === '--help') {
@@ -171,6 +177,9 @@ Options:
                         its URL and exit. Its output goes to
                         ~/.pixel-agents/server.log; stop it with kill <pid>.
                         Without --pty-host, stopping it ends its agents
+  --stop                Stop the running standalone server and exit. Agents
+                        in a PTY host keep running; the others end and are
+                        resumed by the next server
   --help                Show this help message`);
       process.exit(0);
     }
@@ -334,6 +343,26 @@ async function runInBackground(args: CliArgs, argv: readonly string[]): Promise<
   return 0;
 }
 
+/**
+ * `--stop`: stop every standalone server running on this machine (found in
+ * the server registry) and return this process's exit code. The PTY host is
+ * left alone, so its agents keep running for the next server.
+ */
+async function stopRunningServers(): Promise<number> {
+  const pids = new PixelAgentsServer().otherStandaloneServers().map((server) => server.pid);
+  if (pids.length === 0) {
+    console.log('[Pixel Agents] No standalone server is running.');
+    return 0;
+  }
+  const left = await stopServers(pids);
+  if (left.length > 0) {
+    console.error(`[Pixel Agents] Still running after SIGTERM: PID ${left.join(', ')}`);
+    return 1;
+  }
+  console.log(`[Pixel Agents] Stopped the standalone server (PID ${pids.join(', ')}).`);
+  return 0;
+}
+
 // ── Main ──────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
@@ -345,6 +374,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  if (args.stop) process.exit(await stopRunningServers());
   if (args.background) process.exit(await runInBackground(args, process.argv.slice(2)));
 
   // dist/ contains both the CLI bundle and the assets/ + webview/ directories

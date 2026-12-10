@@ -110,6 +110,8 @@ export const BACKGROUND_START_TIMEOUT_MS = 30_000;
 export const BACKGROUND_START_POLL_MS = 100;
 /** Log lines shown when the background server ended before serving. */
 export const BACKGROUND_START_LOG_TAIL_LINES = 20;
+/** How long `--stop` waits for the servers it signalled to end. */
+export const SERVER_STOP_TIMEOUT_MS = 15_000;
 /** Valid explicit TCP port range. Port 0 remains an internal-only signal for
  *  OS-assigned ephemeral binding and is never accepted from persisted records
  *  or the CLI's --port option. */

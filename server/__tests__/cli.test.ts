@@ -153,6 +153,11 @@ describe('parseArgs', () => {
     expect(parseArgs(['--pty-host', '--background']).background).toBe(true);
   });
 
+  it('parses --stop, off by default', () => {
+    expect(parseArgs([]).stop).toBe(false);
+    expect(parseArgs(['--stop']).stop).toBe(true);
+  });
+
   it('parses --rotate-token', () => {
     expect(parseArgs([]).rotateToken).toBe(false);
     expect(parseArgs(['--rotate-token']).rotateToken).toBe(true);

@@ -8,6 +8,7 @@ import {
   BACKGROUND_START_TIMEOUT_MS,
   SERVER_JSON_DIR,
   SERVER_LOG_FILE,
+  SERVER_STOP_TIMEOUT_MS,
   SERVERS_DIR,
 } from './constants.js';
 import { isServerConfig, type ServerConfig } from './serverConfig.js';
@@ -105,6 +106,39 @@ export async function startBackgroundServer(
   }
   child.unref();
   return pid === undefined ? { outcome: 'exited', code: null } : { outcome: 'starting', pid };
+}
+
+/** Whether a process with this pid exists (signal 0 checks, sends nothing). */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `pixel-agents --stop`: send SIGTERM to the servers with these pids (each
+ * shuts down as on Ctrl+C) and wait until they ended.
+ *
+ * @returns the pids still running after SERVER_STOP_TIMEOUT_MS; empty when all ended.
+ */
+export async function stopServers(pids: readonly number[]): Promise<number[]> {
+  for (const pid of pids) {
+    try {
+      process.kill(pid, 'SIGTERM');
+    } catch {
+      // Already gone.
+    }
+  }
+  const deadline = Date.now() + SERVER_STOP_TIMEOUT_MS;
+  let left = pids.filter(isRunning);
+  while (left.length > 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, BACKGROUND_START_POLL_MS));
+    left = left.filter(isRunning);
+  }
+  return left;
 }
 
 /** The last `lines` lines of the log, for a start that failed. */

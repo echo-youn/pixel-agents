@@ -1,3 +1,4 @@
+import { spawn } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -8,6 +9,7 @@ import {
   logTail,
   serverLogFile,
   startBackgroundServer,
+  stopServers,
 } from '../src/backgroundStart.js';
 
 describe('pixel-agents --background', () => {
@@ -41,5 +43,15 @@ describe('pixel-agents --background', () => {
     expect(logTail(logFile, 1)).toBe('cannot listen');
     expect(logTail(logFile, 20)).toBe('first\ncannot listen');
     if (process.platform !== 'win32') expect(fs.statSync(logFile).mode & 0o777).toBe(0o600);
+  });
+
+  it('--stop ends a running process and reports none left', async () => {
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+      stdio: 'ignore',
+    });
+    const ended = new Promise((resolve) => child.once('exit', resolve));
+    expect(await stopServers([child.pid as number])).toEqual([]);
+    await ended;
+    expect(child.signalCode).toBe('SIGTERM');
   });
 });

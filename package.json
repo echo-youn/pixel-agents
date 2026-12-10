@@ -99,6 +99,7 @@
     "build": "npm run compile",
     "start": "node dist/cli.js --pty-host --background",
     "dev": "node dist/cli.js --pty-host",
+    "stop": "node dist/cli.js --stop",
     "watch": "npm-run-all -p watch:*",
     "watch:esbuild": "node esbuild.js --watch",
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
