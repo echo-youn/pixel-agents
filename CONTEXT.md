@@ -151,6 +151,10 @@ The inactive form where the agent asked the user something and is blocked on a r
 **Permission request**:
 The inactive form where the agent is blocked until the user approves a tool use. Unlike the other two forms, it can occur mid-turn.
 
+**Monitoring**:
+An inactive agent whose session left a monitor running: a watch in the background that reports to the session between turns (Claude Code's Monitor tool). A monitoring agent stays in its seat, seated and not typing, instead of wandering or going to its waiting area, until its last monitor ends.
+_Avoid_: watching, background work (a background command or a background sub-agent is not a monitor)
+
 **Activity label**:
 The human-readable line describing what an agent is doing right now (e.g. "Reading foo.ts"), shown above its character.
 _Avoid_: status text, tool status
@@ -213,7 +217,7 @@ _Avoid_: zone, region
 The assignment of a directory to one or more areas. Many directories may share an area. Agents launched into a directory prefer seats inside any of its areas.
 
 **Waiting area**:
-The one area a directory's agents wander in between turns. An agent whose turn ends leaves its chair and stays inside the waiting area until its next turn. A directory without one lets its agents wander the whole map. Separate from the area mapping, which only places seats.
+The one area a directory's agents wander in between turns. An agent whose turn ends leaves its chair and stays inside the waiting area until its next turn, unless it is monitoring. A directory without one lets its agents wander the whole map. Separate from the area mapping, which only places seats.
 
 **Furniture**:
 A placeable item in the layout — desks, chairs, storage, electronics, decor.
@@ -241,7 +245,7 @@ An animated creature that lives in the office and belongs to no agent. Purely de
 _Avoid_: mascot, animal
 
 **Wander**:
-The stroll a character takes away from its seat while its agent is done. Characters whose agents are waiting for input or awaiting a permission stay seated.
+The stroll a character takes away from its seat while its agent is done. Characters whose agents are waiting for input or awaiting a permission stay seated, and so does a monitoring one.
 _Avoid_: roam, patrol
 
 ## Activity Detection

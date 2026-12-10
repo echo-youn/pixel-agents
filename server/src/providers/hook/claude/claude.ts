@@ -24,6 +24,7 @@ import {
   CLAUDE_TERMINAL_NAME_PREFIX,
 } from './constants.js';
 import { conversationTitle } from './conversationTitle.js';
+import { readMonitorChanges } from './monitors.js';
 import { isInheritedClaudeSessionEnv } from './sessionEnv.js';
 
 // ── formatToolStatus: moved from src/transcriptParser.ts ──
@@ -340,6 +341,7 @@ export const claudeProvider: HookProvider = {
   readingTools: new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']),
   terminalNamePrefix: CLAUDE_TERMINAL_NAME_PREFIX,
   contextWindowForModel,
+  readMonitorChanges,
 
   getSessionDirs,
   getAllSessionRoots,

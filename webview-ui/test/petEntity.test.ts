@@ -76,6 +76,7 @@ function makeChar(id: number, col: number, row: number): Character {
     wanderCount: 0,
     wanderLimit: 5,
     isActive: false,
+    monitoring: false,
     seatId: null,
     bubbleType: null,
     bubbleTimer: 0,

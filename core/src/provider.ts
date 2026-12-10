@@ -70,6 +70,17 @@ export type AgentEvent =
     }
   | { kind: 'sessionEnd'; reason?: string };
 
+// ── Monitors (watches a session leaves running between turns) ──
+
+/** The monitors one transcript record starts or ends, as the provider reads them. */
+export interface MonitorChanges {
+  /** Monitors the record starts. `endsAt` (ms since the epoch) is when the CLI
+   *  itself ends the monitor at the latest; absent when the record states no limit. */
+  started: { taskId: string; endsAt?: number }[];
+  /** Task ids the record reports as ended. An id that is no monitor's is allowed. */
+  ended: string[];
+}
+
 // ── Account usage (plan rate limits) ──────────────────────────
 
 /** The account's plan limits as one report states them (windows on the wire
@@ -172,6 +183,13 @@ export interface HookProvider {
    *  Return undefined for an unrecognized model; the runtime then keeps its
    *  previous estimate and widens it if a context ever exceeds it. */
   contextWindowForModel?(model: string | undefined): number | undefined;
+
+  /** The monitors a transcript record starts or ends: a watch the session left
+   *  running in the background, which reports to it between turns (Claude: the
+   *  Monitor tool). The office keeps an agent with a live monitor in its seat
+   *  between turns. Returns null for a record that changes none. Undefined =
+   *  this CLI has no monitors. */
+  readMonitorChanges?(record: Record<string, unknown>): MonitorChanges | null;
 
   // ── Optional file fallback (heuristic mode) ──
 

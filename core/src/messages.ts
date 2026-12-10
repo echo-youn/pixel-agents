@@ -26,6 +26,7 @@ export type ServerMessage =
   | AgentTeamInfo
   | AgentContextUsage
   | AgentTitle
+  | AgentMonitoring
   | LayoutLoaded
   | MapsLoaded
   | FurnitureAssetsLoaded
@@ -228,6 +229,12 @@ export interface AgentTitle {
   type: 'agentTitle';
   id: number;
   title?: string;
+}
+
+export interface AgentMonitoring {
+  type: 'agentMonitoring';
+  id: number;
+  monitoring: boolean;
 }
 
 export interface LayoutLoaded {

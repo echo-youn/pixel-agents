@@ -1,5 +1,6 @@
 import type { AgentStateStore } from './agentStateStore.js';
 import { agentTitleMessage } from './agentTitle.js';
+import { agentMonitoringMessage } from './monitors.js';
 import { hasPromotedBackgroundAgent } from './teamUtils.js';
 
 /**
@@ -10,8 +11,9 @@ import { hasPromotedBackgroundAgent } from './teamUtils.js';
  * 2. Regular tools
  * 3. Background tools with runInBackground + isTeammateSpawn flags, skipping promoted spawns
  * 4. Waiting or active status
- * 5. Context usage
- * 6. Session title, when the session has one (a reconnecting office drops
+ * 5. A live monitor (a reconnecting office forgets the ones it knew)
+ * 6. Context usage
+ * 7. Session title, when the session has one (a reconnecting office drops
  *    the titles it showed before this replay)
  */
 export function resendAgentActivity(
@@ -84,7 +86,10 @@ export function resendAgentActivity(
       send({ type: 'agentStatus', id, status: 'active' });
     }
 
-    // 5. Context usage
+    // 5. A live monitor: the agent keeps its seat between turns.
+    if (agent.monitors?.size) send(agentMonitoringMessage(id, agent));
+
+    // 6. Context usage
     if (agent.contextTokens > 0 || agent.contextReported) {
       send({
         type: 'agentContextUsage',
@@ -94,7 +99,7 @@ export function resendAgentActivity(
       });
     }
 
-    // 6. Session title
+    // 7. Session title
     if (agent.sessionTitle) send(agentTitleMessage(id, agent));
   }
 }

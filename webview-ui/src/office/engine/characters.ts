@@ -80,6 +80,7 @@ export function createCharacter(
     wanderCount: 0,
     wanderLimit: randomInt(WANDER_MOVES_BEFORE_REST_MIN, WANDER_MOVES_BEFORE_REST_MAX),
     isActive: true,
+    monitoring: false,
     seatId,
     bubbleType: null,
     bubbleTimer: 0,
@@ -103,6 +104,7 @@ export function createCharacter(
  * @param waitingTiles The walkable tiles of the agent's waiting Area, or null when it has
  *   none. With them the agent stays out between turns: it leaves its chair as soon as its
  *   turn ends, wanders inside the Area only and never walks back to its chair to rest.
+ *   A monitoring agent with a seat ignores them: it stays in its seat between turns.
  */
 export function updateCharacter(
   ch: Character,
@@ -116,6 +118,8 @@ export function updateCharacter(
   ch.frameTimer += dt;
   const wanderTiles = waitingTiles ?? walkableTiles;
   const waits = waitingTiles !== null;
+  // Working, or watching a monitor from its seat: either way the seat is where it belongs.
+  const seatBound = ch.isActive || (ch.monitoring && ch.seatId !== null);
 
   switch (ch.state) {
     case CharacterState.TYPE: {
@@ -123,8 +127,8 @@ export function updateCharacter(
         ch.frameTimer -= TYPE_FRAME_DURATION_SEC;
         ch.frame = (ch.frame + 1) % 2;
       }
-      // If no longer active, stand up and start wandering (after seatTimer expires)
-      if (!ch.isActive) {
+      // If no longer active (and not monitoring), stand up and start wandering (after seatTimer expires)
+      if (!seatBound) {
         if (ch.seatTimer > 0 && !waits) {
           ch.seatTimer -= dt;
           break;
@@ -148,8 +152,8 @@ export function updateCharacter(
         // A turn that ended away from the chair: head for the waiting Area now.
         if (waits) ch.wanderTimer = 0;
       }
-      // If became active, pathfind to seat
-      if (ch.isActive) {
+      // If became active (or monitors between turns), pathfind to seat
+      if (seatBound) {
         if (!ch.seatId) {
           // No seat assigned — type in place
           ch.state = CharacterState.TYPE;
@@ -245,7 +249,7 @@ export function updateCharacter(
         ch.x = center.x;
         ch.y = center.y;
 
-        if (ch.isActive) {
+        if (seatBound) {
           if (!ch.seatId) {
             // No seat — type in place
             ch.state = CharacterState.TYPE;
@@ -292,8 +296,8 @@ export function updateCharacter(
 
       stepAlongPath(ch, dt);
 
-      // If became active while wandering, repath to seat
-      if (ch.isActive && ch.seatId) {
+      // If became active (or started monitoring) while wandering, repath to seat
+      if (seatBound && ch.seatId) {
         const seat = seats.get(ch.seatId);
         if (seat) {
           const lastStep = ch.path[ch.path.length - 1];

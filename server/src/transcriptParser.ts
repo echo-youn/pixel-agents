@@ -5,6 +5,7 @@ import type { AgentStateStore } from './agentStateStore.js';
 import { launchSpawn, readCompletionNotices } from './backgroundSpawns.js';
 import { TEXT_IDLE_DELAY_MS, TOOL_DONE_DELAY_MS } from './constants.js';
 import { updateContextUsage } from './contextUsage.js';
+import { applyMonitorChanges } from './monitors.js';
 import { hasInlineTeammates, hasPromotedBackgroundAgent } from './teamUtils.js';
 import {
   cancelPermissionTimer,
@@ -131,6 +132,9 @@ export function processTranscriptLine(
     const record = JSON.parse(line);
     // Background agents' completion notices, as the provider reads them.
     const spawnNotices = hookProvider?.team?.readSpawnNotices?.(record) ?? null;
+    // Monitors the record starts or ends (the agent keeps its seat while one lives).
+    const monitorChanges = hookProvider?.readMonitorChanges?.(record);
+    if (monitorChanges) applyMonitorChanges(agentId, agent, agents, monitorChanges);
 
     // -- Agent Teams: extract team metadata via the active provider --
     // The provider reads its CLI's own field names (Claude: record.teamName + record.agentName).

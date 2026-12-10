@@ -243,6 +243,10 @@ export interface Character extends Blinker {
   wanderLimit: number;
   /** Whether the agent is actively working */
   isActive: boolean;
+  /** Whether the agent's session has a live monitor (agentMonitoring). A monitoring
+   *  agent with a seat stays in it between turns, seated and not typing: it neither
+   *  wanders nor goes to its waiting Area. */
+  monitoring: boolean;
   /** Assigned seat uid, or null if no seat */
   seatId: string | null;
   /** Active speech bubble type, or null if none showing */

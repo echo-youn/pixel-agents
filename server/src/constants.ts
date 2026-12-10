@@ -42,6 +42,12 @@ export const PAUSED_SPAWN_CHECK_INTERVAL_MS = 30_000;
  *  means the agent resumed. */
 export const PAUSED_SPAWN_WRITE_SLACK_MS = 5_000;
 
+// ── Monitors ────────────────────────────────────────────────
+/** A monitor is taken as ended this long after the time its CLI ends it at the
+ *  latest: its expiry notice is written at that time, and a notice the
+ *  transcript never gets must not keep the agent in its seat. */
+export const MONITOR_END_SLACK_MS = 15_000;
+
 // ── Context Window Usage ────────────────────────────────────
 /** Window size assumed until a transcript proves otherwise. Transcripts never
  *  state the model's context limit, so this is the floor, not the truth. */

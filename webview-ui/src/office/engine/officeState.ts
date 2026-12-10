@@ -588,8 +588,8 @@ export class OfficeState {
   }
 
   /**
-   * Bring a working agent back to the map of its seat. Does nothing unless it
-   * is active, has a seat on another map than the one it stands on, and the
+   * Bring a working or monitoring agent back to the map of its seat. Does nothing
+   * unless it is active or monitoring, has a seat on another map than the one it stands on, and the
    * keys are not steering it.
    *
    * On a seat map that is shown it appears on a portal and walks to its seat:
@@ -598,7 +598,7 @@ export class OfficeState {
    * shown it is seated at once — nothing would walk it there.
    */
   private returnHome(ch: Character): void {
-    if (!ch.isActive || ch.isSubagent || ch.id === this.steeredAgentId) return;
+    if (!(ch.isActive || ch.monitoring) || ch.isSubagent || ch.id === this.steeredAgentId) return;
     const home = this.seatOf(ch.seatId);
     if (!home || home.mapId === ch.mapId) return;
     const left = ch.mapId;
@@ -1703,6 +1703,21 @@ export class OfficeState {
       if (active) this.returnHome(ch);
       this.rebuildFurnitureInstances();
     }
+  }
+
+  /**
+   * Set whether an agent's session has a live monitor (`agentMonitoring`).
+   * A monitoring agent with a seat goes to it and stays seated between turns;
+   * when its last monitor ends between turns it leaves the seat at once, as it
+   * does when a turn ends.
+   */
+  setAgentMonitoring(id: number, monitoring: boolean): void {
+    const ch = this.characters.get(id);
+    if (!ch || ch.monitoring === monitoring) return;
+    ch.monitoring = monitoring;
+    if (monitoring) this.returnHome(ch);
+    // Sentinel -1, as at a turn's end: no seat rest before it leaves.
+    else if (!ch.isActive) ch.seatTimer = -1;
   }
 
   /** Start an agent at rest: not working, and seated for a usual rest when it has a chair

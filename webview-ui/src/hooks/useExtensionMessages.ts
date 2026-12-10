@@ -330,6 +330,8 @@ export function useExtensionMessages(
       for (const id of incoming) {
         os.setAgentTool(id, null);
         os.setAgentActive(id, false);
+        // The replay re-sends a monitor only where the session still has one.
+        os.setAgentMonitoring(id, false);
         // The replay re-sends a title only where the session still has one.
         os.setAgentTitle(id, undefined);
       }
@@ -939,6 +941,8 @@ export function useExtensionMessages(
         setAgentContextUsed(id, msg.contextTokens as number, msg.maxContextTokens as number);
       } else if (msg.type === 'agentTitle') {
         os.setAgentTitle(msg.id as number, typeof msg.title === 'string' ? msg.title : undefined);
+      } else if (msg.type === 'agentMonitoring') {
+        os.setAgentMonitoring(msg.id as number, msg.monitoring === true);
       }
     };
     const unsubscribe = transport.onMessage(handler);

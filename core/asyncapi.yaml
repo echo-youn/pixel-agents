@@ -102,6 +102,8 @@ components:
         - $ref: '#/components/schemas/AgentContextUsage'
         # Session title
         - $ref: '#/components/schemas/AgentTitle'
+        # Monitoring
+        - $ref: '#/components/schemas/AgentMonitoring'
         # Layout
         - $ref: '#/components/schemas/LayoutLoaded'
         - $ref: '#/components/schemas/MapsLoaded'
@@ -505,6 +507,25 @@ components:
           type: integer
         title:
           type: string
+
+    AgentMonitoring:
+      description: |
+        Whether an agent's session has a live monitor: a watch it left running
+        in the background, which reports to it between turns (Claude: the
+        Monitor tool). While `monitoring` is true the office keeps the agent
+        in its seat between turns instead of letting it wander or go to its
+        waiting Area. Sent when the answer changes and, for an agent with a
+        live monitor, on `webviewReady`.
+      type: object
+      additionalProperties: false
+      required: [type, id, monitoring]
+      properties:
+        type:
+          const: agentMonitoring
+        id:
+          type: integer
+        monitoring:
+          type: boolean
 
     LayoutLoaded:
       description: |

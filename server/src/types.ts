@@ -21,6 +21,15 @@ export interface AgentState {
   /** Live background spawns (they stay alive past their tool_result, until
    *  the completion queue-operation), see BackgroundSpawns. */
   backgroundSpawns: BackgroundSpawns;
+  /** The session's live monitors (see monitors.ts): task id → when the CLI ends
+   *  it at the latest (ms since the epoch), undefined when it stated no limit.
+   *  Absent = none seen. Never persisted: a resumed session's monitors ended
+   *  with its process. */
+  monitors?: Map<string, number | undefined>;
+  /** Task ids the transcript reported as ended (monitors.ts). A monitor started
+   *  from a script has its end written BEFORE its start record, which is only
+   *  written when the script ends: a start naming one of these starts nothing. */
+  endedTaskIds?: Set<string>;
   isWaiting: boolean;
   /** The office was last told this agent is active (agentStatus 'active', not
    *  yet 'waiting'), so a connecting client is told too: a turn between two

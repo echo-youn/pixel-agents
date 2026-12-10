@@ -39,6 +39,7 @@ import {
 } from './fileWatcher.js';
 import type { HookEvent } from './hookEventHandler.js';
 import { HookEventHandler } from './hookEventHandler.js';
+import { endExpiredMonitors } from './monitors.js';
 import { assignPaletteIfNeeded } from './paletteAssigner.js';
 import { PathSet, pathsMatch } from './pathKey.js';
 import { SessionRouter } from './sessionRouter.js';
@@ -485,10 +486,16 @@ export class AgentRuntime {
       this.hooksEnabled,
     );
     // Hooks or not: no hook says when a paused background agent is gone.
-    this.pausedSpawnTimer = setInterval(
-      () => this.endQuietPausedSpawns(),
-      PAUSED_SPAWN_CHECK_INTERVAL_MS,
-    );
+    this.pausedSpawnTimer = setInterval(() => {
+      this.endQuietPausedSpawns();
+      this.endExpiredMonitors();
+    }, PAUSED_SPAWN_CHECK_INTERVAL_MS);
+  }
+
+  /** End every agent's monitors that outlived their own time limit with no
+   *  notice (monitors.ts endExpiredMonitors). Runs with the paused-spawn check. */
+  endExpiredMonitors(now = Date.now()): void {
+    for (const [agentId, agent] of this.store) endExpiredMonitors(agentId, agent, this.store, now);
   }
 
   /**
