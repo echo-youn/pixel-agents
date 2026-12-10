@@ -18,6 +18,12 @@ import {
   loadAllPets,
   loadExternalCharacters,
 } from './assetReload.js';
+import {
+  backgroundServerArgs,
+  logTail,
+  serverLogFile,
+  startBackgroundServer,
+} from './backgroundStart.js';
 import { getCharacterProfiles, watchCharacterProfiles } from './characterProfilesPersistence.js';
 import type { AssetCache, ReloadAssetsSideEffect } from './clientMessageHandler.js';
 import {
@@ -27,6 +33,7 @@ import {
   readConfig,
 } from './configPersistence.js';
 import {
+  BACKGROUND_START_LOG_TAIL_LINES,
   MAX_PORT,
   MIN_PORT,
   PTY_HOST_SCRIPT,
@@ -78,6 +85,9 @@ export interface CliArgs {
   ptyHost: boolean;
   /** --pty-host-socket: where that process listens (default under ~/.pixel-agents). */
   ptyHostSocket?: string;
+  /** --background: start the server as a process of its own, detached from
+   *  this terminal, print where it runs and exit (backgroundStart.ts). */
+  background: boolean;
 }
 
 /** Thrown by parseArgs on an invalid --port. Kept separate from process.exit so
@@ -92,6 +102,7 @@ export function parseArgs(argv: string[]): CliArgs {
     allowedHosts: [],
     rotateToken: false,
     ptyHost: false,
+    background: false,
   };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--port' || argv[i] === '-p') {
@@ -136,6 +147,8 @@ export function parseArgs(argv: string[]): CliArgs {
       args.ptyHost = true;
       args.ptyHostSocket = path.resolve(raw);
       i++;
+    } else if (argv[i] === '--background') {
+      args.background = true;
     } else if (argv[i] === '--help') {
       console.log(`Usage: pixel-agents [options]
 
@@ -154,6 +167,10 @@ Options:
                         (e.g. to update it) leaves agents running
   --pty-host-socket <path>
                         That process's socket (implies --pty-host)
+  --background          Start the server detached from this terminal, print
+                        its URL and exit. Its output goes to
+                        ~/.pixel-agents/server.log; stop it with kill <pid>.
+                        Without --pty-host, stopping it ends its agents
   --help                Show this help message`);
       process.exit(0);
     }
@@ -270,6 +287,53 @@ async function openTerminalSessions(args: CliArgs, distRoot: string): Promise<Te
   return new PtySessionManager();
 }
 
+// ── Background start ──────────────────────────────────────────
+
+/** The URL the operator opens: a reachable host (a wildcard bind address is
+ *  not one) and the token that makes the session privileged. */
+function officeUrl(host: string, port: number, token: string): string {
+  const displayHost = host === '0.0.0.0' || host === '::' || host === '' ? '127.0.0.1' : host;
+  return `http://${displayHost}:${port}/?token=${token}`;
+}
+
+/**
+ * `--background`: start this CLI again without the flag as a detached
+ * process, print where it runs and return this process's exit code.
+ *
+ * Refused while a standalone server runs: the new one would only reuse it
+ * (PixelAgentsServer.start) and stay alive as a second process serving nothing.
+ */
+async function runInBackground(args: CliArgs, argv: readonly string[]): Promise<number> {
+  const running = new PixelAgentsServer().otherStandaloneServers()[0];
+  if (running) {
+    console.error(
+      `[Pixel Agents] A standalone server is already running (PID ${running.pid}): ${officeUrl(running.standalone?.host ?? args.host, running.port, running.token)}\n` +
+        `[Pixel Agents] Stop it first: kill ${running.pid}`,
+    );
+    return 1;
+  }
+  const logFile = serverLogFile();
+  const started = await startBackgroundServer(__filename, backgroundServerArgs(argv), logFile);
+  if (started.outcome === 'exited') {
+    console.error(
+      `[Pixel Agents] The server ended before it was up (exit code ${started.code ?? 'none'}). Its log, ${logFile}:\n` +
+        logTail(logFile, BACKGROUND_START_LOG_TAIL_LINES),
+    );
+    return 1;
+  }
+  if (started.outcome === 'starting') {
+    console.log(
+      `[Pixel Agents] The server (PID ${started.pid}) is still starting. Its URL will be in ${logFile}`,
+    );
+    return 0;
+  }
+  console.log(
+    `\n  Pixel Agents server running in the background at ${officeUrl(args.host, started.config.port, started.config.token)}\n\n` +
+      `  PID ${started.pid} · log: ${logFile} · stop: kill ${started.pid}\n`,
+  );
+  return 0;
+}
+
 // ── Main ──────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
@@ -280,6 +344,8 @@ async function main(): Promise<void> {
     console.error(`[Pixel Agents] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
+
+  if (args.background) process.exit(await runInBackground(args, process.argv.slice(2)));
 
   // dist/ contains both the CLI bundle and the assets/ + webview/ directories
   const distRoot = __dirname;
@@ -535,10 +601,8 @@ async function main(): Promise<void> {
     // hook install (see standaloneTokenValid in httpServer.ts). Under `--host
     // 0.0.0.0` the office stays readable from the LAN at this machine's own
     // address; only the consent-bearing toggle needs the token.
-    const displayHost =
-      args.host === '0.0.0.0' || args.host === '::' || args.host === '' ? '127.0.0.1' : args.host;
     console.log(
-      `\n  Pixel Agents server running at http://${displayHost}:${config.port}/?token=${config.token}\n`,
+      `\n  Pixel Agents server running at ${officeUrl(args.host, config.port, config.token)}\n`,
     );
 
     // ── Graceful shutdown ──

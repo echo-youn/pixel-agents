@@ -355,6 +355,10 @@ RemotePtySessions ── Unix socket ──────▶ startPtyHost()
   for each, in that directory, under its old agent id, character and seat, before the scans
   start. A session whose terminal its user ended before the shutdown, or whose transcript or
   directory is gone, is not resumed.
+- `--background` (`server/src/backgroundStart.ts`) starts the server detached from the terminal
+  that asked and exits once it serves, printing its URL, PID and log
+  (`~/.pixel-agents/server.log`). With `--pty-host` neither the server nor the agents hold a
+  terminal: `npm run start` runs both, `npm run dev` keeps the server in the foreground.
 - Each spawn carries the whole env (the launcher builds it, the host lends none of its own), and a host speaking another
   `PTY_HOST_PROTOCOL` is refused: stop it (this ends its agents) and start the server again.
 - Hook events fired while no server is up are lost; an agent's status catches up on its next one.

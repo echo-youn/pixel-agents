@@ -101,6 +101,15 @@ export {
  *  server, so a hook event can fan out to every running instance instead of
  *  only the single legacy server.json pointer. See server/src/server.ts. */
 export const SERVERS_DIR = 'servers';
+/** The background server's log file (under SERVER_JSON_DIR), see backgroundStart.ts. */
+export const SERVER_LOG_FILE = 'server.log';
+/** How long `--background` waits for the server it started to serve before
+ *  it reports the server as still starting. */
+export const BACKGROUND_START_TIMEOUT_MS = 30_000;
+/** How often it looks for that server's registry entry. */
+export const BACKGROUND_START_POLL_MS = 100;
+/** Log lines shown when the background server ended before serving. */
+export const BACKGROUND_START_LOG_TAIL_LINES = 20;
 /** Valid explicit TCP port range. Port 0 remains an internal-only signal for
  *  OS-assigned ephemeral binding and is never accepted from persisted records
  *  or the CLI's --port option. */
