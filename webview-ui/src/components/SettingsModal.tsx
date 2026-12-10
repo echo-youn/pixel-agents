@@ -46,6 +46,9 @@ interface SettingsModalProps {
   onExportLayout: () => void;
   /** Browser-native layout import from a chosen file (standalone only). */
   onImportLayout: (file: File) => void;
+  /** Open the list of hidden conversations, to restore them. Absent where the
+   *  office lists no conversations (VS Code, read-only): the item is not shown. */
+  onOpenHiddenConversations?: () => void;
 }
 
 export function SettingsModal({
@@ -71,6 +74,7 @@ export function SettingsModal({
   onToggleShowHostDirectories,
   onExportLayout,
   onImportLayout,
+  onOpenHiddenConversations,
 }: SettingsModalProps) {
   // The office radio's player is a per-browser setting the radio keeps itself.
   const radio = useOfficeRadio();
@@ -140,6 +144,11 @@ export function SettingsModal({
               }
             }}
           />
+        )}
+        {onOpenHiddenConversations && (
+          <MenuItem testId="settings-hidden-conversations" onClick={onOpenHiddenConversations}>
+            Hidden conversations
+          </MenuItem>
         )}
         {/* Browser has no native directory picker, so accept a typed absolute path. */}
         {isBrowserRuntime ? (
