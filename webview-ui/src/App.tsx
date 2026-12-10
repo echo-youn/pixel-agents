@@ -1155,6 +1155,15 @@ function App() {
         }}
         onExportLayout={handleExportLayout}
         onImportLayout={handleImportLayout}
+        // Only where the office lists conversations (the sidebar's own condition).
+        onOpenHiddenConversations={
+          terminalAvailable && !officeReadOnly
+            ? () => {
+                setIsSettingsOpen(false);
+                setConversationSearch({ hidden: true });
+              }
+            : undefined
+        }
       />
 
       {showMigrationNotice && (

@@ -14,6 +14,7 @@ import {
 import { getHooksEnabled, readConfig, setHooksEnabled } from '../src/configPersistence.js';
 import { MAX_CHARACTER_REPEAT, TERMINAL_REQUIRES_TOKEN_REASON } from '../src/constants.js';
 import { FileStateAdapter } from '../src/fileStateAdapter.js';
+import { hiddenSessionIds } from '../src/hiddenConversations.js';
 import { getPaletteCount, setExternalCharacterCount } from '../src/paletteAssigner.js';
 import { claudeProvider } from '../src/providers/hook/claude/claude.js';
 import { CLAUDE_HOOK_EVENTS } from '../src/providers/hook/claude/constants.js';
@@ -1196,6 +1197,97 @@ describe('clientMessageHandler: standalone terminal control plane', () => {
     dispatch({ type: 'setShowHostDirectories', enabled: false }, ctx({ ptyManager: manager }));
     expect(store.getAdapter()!.getSetting('pixel-agents.showHostDirectories', true)).toBe(false);
     expect(broadcasts).toEqual([{ type: 'directoriesLoaded', directories: [] }]);
+  });
+
+  // ── hidden conversations ─────────────────────────────────────
+
+  describe('hidden conversations', () => {
+    const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    let target: string;
+    let terminal: ClientMessageContext;
+
+    /** A Directory with past conversations "chat 1".."chat <count>", newest last. */
+    function seed(count: number): void {
+      target = path.join(tempHome, 'side-project');
+      fs.mkdirSync(target);
+      terminal = ctx({ ptyManager: workingPtyManager().manager });
+      dispatch({ type: 'saveDirectory', name: 'Side Project', path: target }, terminal);
+      const sessions = claudeProvider.getSessionDirs!(target)[0];
+      fs.mkdirSync(sessions, { recursive: true });
+      for (let n = 1; n <= count; n++) {
+        const file = path.join(sessions, `${uuid(n)}.jsonl`);
+        fs.writeFileSync(file, JSON.stringify({ type: 'ai-title', aiTitle: `chat ${n}` }) + '\n');
+        fs.utimesSync(file, n, n);
+      }
+      broadcasts = [];
+      sent = [];
+    }
+
+    /** The session ids requestConversations lists for the Directory. */
+    function listed(): string[] {
+      sent = [];
+      dispatch({ type: 'requestConversations' }, terminal);
+      const directories = sent[0].directories as Array<{
+        path: string;
+        conversations: Array<{ sessionId: string }>;
+      }>;
+      return directories.find((d) => d.path === target)!.conversations.map((c) => c.sessionId);
+    }
+
+    it('setConversationHidden saves, broadcasts conversationsChanged once, and the list drops the session', () => {
+      seed(2);
+      const hide = { type: 'setConversationHidden', sessionId: uuid(1), hidden: true };
+
+      dispatch(hide, terminal);
+      expect(broadcasts).toEqual([{ type: 'conversationsChanged' }]);
+      expect([...hiddenSessionIds()]).toEqual([uuid(1)]);
+      expect(listed()).toEqual([uuid(2)]);
+
+      dispatch(hide, terminal);
+      expect(broadcasts).toHaveLength(1);
+
+      dispatch({ ...hide, hidden: false }, terminal);
+      expect(broadcasts).toEqual([
+        { type: 'conversationsChanged' },
+        { type: 'conversationsChanged' },
+      ]);
+      expect(listed()).toEqual([uuid(2), uuid(1)]);
+    });
+
+    it('setConversationHidden ignores a running session, a non-UUID id and a non-boolean flag', () => {
+      seed(2);
+      store.set(2, { ...makeAgent(2), sessionId: uuid(2) });
+
+      dispatch({ type: 'setConversationHidden', sessionId: uuid(2), hidden: true }, terminal);
+      dispatch({ type: 'setConversationHidden', sessionId: '--x', hidden: true }, terminal);
+      dispatch({ type: 'setConversationHidden', sessionId: uuid(1), hidden: 'yes' }, terminal);
+
+      expect(broadcasts).toEqual([]);
+      expect(hiddenSessionIds().size).toBe(0);
+    });
+
+    it('setConversationHidden is refused for a read-only client', () => {
+      seed(1);
+      dispatch(
+        { type: 'setConversationHidden', sessionId: uuid(1), hidden: true },
+        { ...terminal, privileged: false },
+      );
+      expect(broadcasts).toEqual([]);
+      expect(hiddenSessionIds().size).toBe(0);
+    });
+
+    it('searchConversations with hidden lists the hidden ones and echoes the flag', () => {
+      seed(2);
+      dispatch({ type: 'setConversationHidden', sessionId: uuid(1), hidden: true }, terminal);
+      const search = (extra: Record<string, unknown>) => {
+        sent = [];
+        dispatch({ type: 'searchConversations', query: '', limit: 10, ...extra }, terminal);
+        const results = sent[0].results as Array<{ conversation: { sessionId: string } }>;
+        return { hidden: sent[0].hidden, ids: results.map((r) => r.conversation.sessionId) };
+      };
+      expect(search({ hidden: true })).toEqual({ hidden: true, ids: [uuid(1)] });
+      expect(search({})).toEqual({ hidden: undefined, ids: [uuid(2)] });
+    });
   });
 
   it('hiding the host Directories leaves user-defined ones listed', () => {

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { Conversation, DirectoryConversations } from '../../../core/src/messages.js';
 import type { TabStatus } from '../components/AgentCard.js';
@@ -15,10 +15,12 @@ import {
   MUGSHOT_CROP_SIDE_PX,
   RECENT_CONVERSATIONS_COUNT,
 } from '../constants.js';
+import { useDismiss } from '../hooks/useDismiss.js';
+import { useLongPress } from '../hooks/useLongPress.js';
 import { prefersReducedMotion } from '../hooks/usePresence.js';
 import { recentAcross } from './recent.js';
 import { timeAgo } from './timeAgo.js';
-import { type ConversationLimits, useConversations } from './useConversations.js';
+import { type ConversationLimits, hideAction, useConversations } from './useConversations.js';
 
 interface ConversationListProps {
   /** Whether it shows: the list is only fetched (and kept fresh) while it does. */
@@ -35,12 +37,13 @@ interface ConversationListProps {
   onSearch?: (scope: ConversationSearchScope) => void;
 }
 
-/** Where a search looks: every Directory, or the one named. */
+/** Where a search looks: every Directory, or the one named; `hidden`: the
+ *  hidden conversations (to restore them) instead of the listed ones. */
 export interface ConversationSearchScope {
   directoryPath?: string;
   directoryName?: string;
+  hidden?: boolean;
 }
-
 /**
  * The recent conversations, shared by the desktop sidebar and the phone's
  * panel: first the newest across every Directory ("Recent", each with its
@@ -49,7 +52,8 @@ export interface ConversationSearchScope {
  * this viewer opens it; remembered per browser). Titled as the coding agent
  * titles them, each with a mug shot of the character its agent wore. One an
  * agent in the office is running shows its status dot, and pressing it goes
- * to that agent; pressing a past one resumes it.
+ * to that agent; pressing a past one resumes it, and its hide button takes
+ * it off the office's lists (ConversationRow).
  */
 export function ConversationList({
   open,
@@ -116,6 +120,7 @@ export function ConversationList({
               conversation={conversation}
               where={directory.name}
               onPress={press(conversation, directory)}
+              action={hideAction(conversation)}
               statusFor={statusFor}
               now={now}
               roomy={roomy}
@@ -282,6 +287,7 @@ function DirectorySection({
                 key={conversation.sessionId}
                 conversation={conversation}
                 onPress={press(conversation, directory)}
+                action={hideAction(conversation)}
                 statusFor={statusFor}
                 now={now}
                 roomy={roomy}
@@ -366,6 +372,16 @@ function mostUrgent(statuses: Array<TabStatus | null>): TabStatus | null {
   return URGENCY.find((s) => statuses.includes(s)) ?? null;
 }
 
+/**
+ * What a row offers beside being pressed. `Hide`: a close button over the
+ * row's end, shown while a mouse is over the row or after a touch long-press.
+ * `Restore`: a text button after the row, always shown (the hidden list).
+ */
+export interface RowAction {
+  label: 'Hide' | 'Restore';
+  onPress: () => void;
+}
+
 export interface RowProps {
   conversation: Conversation;
   /** The Directory's name, shown under the title (the Recent section). */
@@ -374,49 +390,126 @@ export interface RowProps {
   statusFor: ConversationListProps['statusFor'];
   now: number;
   roomy: boolean;
+  /** Its hide or restore button; a `Restore` row itself does nothing when pressed. */
+  action?: RowAction;
 }
 
-export function ConversationRow({ conversation, where, onPress, statusFor, now, roomy }: RowProps) {
+/**
+ * One conversation: mug shot, title, and its status dot or age. With a
+ * `Hide` action a touch long-press shows the hide button until a press
+ * elsewhere (a mouse gets it on hover), and that long press is not a tap.
+ */
+export function ConversationRow({
+  conversation,
+  where,
+  onPress,
+  statusFor,
+  now,
+  roomy,
+  action,
+}: RowProps) {
   const { title, updatedAt, palette, repeat, agentId } = conversation;
   const status = agentId !== undefined ? statusFor(agentId) : null;
+  const hide = action?.label === 'Hide' ? action : undefined;
+  const restore = action?.label === 'Restore' ? action : undefined;
+  // Touch has no hover: a long press arms the hide button.
+  const [armed, setArmed] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const longPress = useLongPress(() => setArmed(true), hide !== undefined);
+  const disarm = useCallback(() => setArmed(false), []);
+  useDismiss(armed, rowRef, disarm);
   return (
-    <button
-      type="button"
-      data-testid="conversation-row"
-      onClick={onPress}
-      title={agentId !== undefined ? `Go to "${title}"` : `Resume "${title}"`}
-      className={`w-full flex items-center gap-8 px-10 ${roomy ? 'py-8' : where ? 'py-3' : 'py-5'} bg-transparent border-none rounded-none cursor-pointer text-left text-text hover:bg-btn-bg`}
+    // select-none + no touch callout keep the long press from starting iOS
+    // text selection; the context menu is Android's long press.
+    <div
+      ref={rowRef}
+      className={`group relative flex items-center ${restore ? '' : 'hover:bg-btn-bg'} ${hide ? 'select-none [-webkit-touch-callout:none]' : ''}`}
+      onContextMenu={(e) => {
+        if (hide) e.preventDefault();
+      }}
     >
-      <span className="shrink-0 flex" style={{ width: MUGSHOT_CROP_SIDE_PX }}>
-        {palette !== undefined ? (
-          <CharacterMugShot palette={palette} repeat={repeat ?? 0} zoom={1} />
-        ) : (
-          // Never seen in the office: it gets a character when it resumes.
-          <span
-            aria-hidden="true"
-            className="border-2 border-dashed border-border"
-            style={{ width: MUGSHOT_CROP_SIDE_PX, height: MUGSHOT_CROP_SIDE_PX }}
+      <button
+        type="button"
+        data-testid="conversation-row"
+        {...longPress.handlers}
+        onClick={() => {
+          if (longPress.consumeClick() || restore) return;
+          onPress();
+        }}
+        title={restore ? title : agentId !== undefined ? `Go to "${title}"` : `Resume "${title}"`}
+        className={`flex-1 min-w-0 flex items-center gap-8 px-10 ${roomy ? 'py-8' : where ? 'py-3' : 'py-5'} bg-transparent border-none rounded-none ${restore ? 'cursor-default' : 'cursor-pointer'} text-left text-text`}
+      >
+        <span className="shrink-0 flex" style={{ width: MUGSHOT_CROP_SIDE_PX }}>
+          {palette !== undefined ? (
+            <CharacterMugShot palette={palette} repeat={repeat ?? 0} zoom={1} />
+          ) : (
+            // Never seen in the office: it gets a character when it resumes.
+            <span
+              aria-hidden="true"
+              className="border-2 border-dashed border-border"
+              style={{ width: MUGSHOT_CROP_SIDE_PX, height: MUGSHOT_CROP_SIDE_PX }}
+            />
+          )}
+        </span>
+        {/* leading-none: the pixel font's line height opens a wide gap
+            between the title and its Directory. */}
+        <span className="flex-1 min-w-0 flex flex-col leading-none">
+          <span className="text-sm overflow-hidden text-ellipsis whitespace-nowrap">{title}</span>
+          {where && (
+            <span className="-mt-1 text-2xs text-text-muted overflow-hidden text-ellipsis whitespace-nowrap">
+              {where}
+            </span>
+          )}
+        </span>
+        {/* Out of sight while the hide button shows: the button is narrower
+            than a date, which would show beside it. */}
+        <span
+          data-testid="conversation-trail"
+          className={`shrink-0 flex items-center ${
+            hide ? (armed ? 'invisible' : 'pointer-fine:group-hover:invisible') : ''
+          }`}
+        >
+          <RowTrail
+            running={agentId !== undefined}
+            status={status}
+            at={updatedAt}
+            now={now}
+            testId="conversation-status"
           />
-        )}
-      </span>
-      {/* leading-none: the pixel font's line height opens a wide gap
-          between the title and its Directory. */}
-      <span className="flex-1 min-w-0 flex flex-col leading-none">
-        <span className="text-sm overflow-hidden text-ellipsis whitespace-nowrap">{title}</span>
-        {where && (
-          <span className="-mt-1 text-2xs text-text-muted overflow-hidden text-ellipsis whitespace-nowrap">
-            {where}
-          </span>
-        )}
-      </span>
-      <RowTrail
-        running={agentId !== undefined}
-        status={status}
-        at={updatedAt}
-        now={now}
-        testId="conversation-status"
-      />
-    </button>
+        </span>
+      </button>
+      {hide && (
+        // Over the row's end, in place of its age. Unseen, it takes no press (a
+        // tap there is the row's) but still takes keyboard focus.
+        <button
+          type="button"
+          data-testid="conversation-hide"
+          aria-label="Hide"
+          title="Hide from this list"
+          onClick={() => {
+            setArmed(false);
+            hide.onPress();
+          }}
+          className={`absolute right-4 top-1/2 -translate-y-1/2 flex items-center justify-center p-4 bg-btn-bg border-none rounded-none cursor-pointer text-text-muted hover:text-text ${
+            armed
+              ? ''
+              : 'opacity-0 pointer-events-none pointer-fine:group-hover:opacity-100 pointer-fine:group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto'
+          }`}
+        >
+          <PixelIcon name="close" scale={1} />
+        </button>
+      )}
+      {restore && (
+        <button
+          type="button"
+          data-testid="conversation-restore"
+          onClick={restore.onPress}
+          className="shrink-0 mr-8 px-4 bg-transparent border-none rounded-none cursor-pointer text-xs text-text-muted hover:text-text"
+        >
+          Restore
+        </button>
+      )}
+    </div>
   );
 }
 

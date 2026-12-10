@@ -11,6 +11,7 @@ import { CONVERSATIONS_LIMIT_MAX } from '../src/constants.js';
 import {
   conversationLimitsFrom,
   conversationLook,
+  type ConversationQuery,
   conversationQueryFrom,
   listConversations,
   liveSessions,
@@ -253,6 +254,69 @@ describe('conversations', () => {
       expect(conversationQueryFrom({ query: 3, limit: 10 })).toBeNull();
       expect(conversationQueryFrom({ query: 'x', limit: 2.5 })).toBeNull();
       expect(conversationQueryFrom({ query: 'x', limit: 1, directoryPath: 4 })).toBeNull();
+    });
+  });
+
+  describe('hidden conversations', () => {
+    const titled = (n: number) =>
+      transcript(uuid(n), line({ type: 'ai-title', aiTitle: `chat ${n}` }), n * 1000);
+
+    it('leaves hidden ones out before counting, so five still list and more is exact', () => {
+      for (let n = 1; n <= 6; n++) titled(n);
+      const [listed] = listConversations(
+        [directory],
+        provider,
+        new Map(),
+        new Map(),
+        new Set([uuid(6)]),
+      );
+      expect(listed.conversations.map((c) => c.title)).toEqual([
+        'chat 5',
+        'chat 4',
+        'chat 3',
+        'chat 2',
+        'chat 1',
+      ]);
+      expect(listed.more).toBeUndefined();
+    });
+
+    it('lists a hidden one while an agent runs it', () => {
+      titled(1);
+      const live = new Map([[uuid(1), { agentId: 7 }]]);
+      const [listed] = listConversations(
+        [directory],
+        provider,
+        live,
+        new Map(),
+        new Set([uuid(1)]),
+      );
+      expect(listed.conversations.map((c) => c.agentId)).toEqual([7]);
+    });
+
+    it('searches only the shown ones, or only the hidden ones not running', () => {
+      for (let n = 1; n <= 3; n++) titled(n);
+      const hidden = new Set([uuid(2), uuid(3)]);
+      const live = new Map([[uuid(3), { agentId: 7 }]]);
+      const titles = (q: ConversationQuery) =>
+        searchConversations([directory], provider, live, q, hidden).results.map(
+          (r) => r.conversation.title,
+        );
+      expect(titles({ query: '', limit: 10 })).toEqual(['chat 3', 'chat 1']);
+      expect(titles({ query: '', limit: 10, hidden: true })).toEqual(['chat 2']);
+      expect(titles({ query: 'chat 1', limit: 10, hidden: true })).toEqual([]);
+    });
+
+    it('reads the hidden flag of a search defensively', () => {
+      expect(conversationQueryFrom({ query: 'a', limit: 5, hidden: true })).toEqual({
+        query: 'a',
+        limit: 5,
+        hidden: true,
+      });
+      expect(conversationQueryFrom({ query: 'a', limit: 5, hidden: false })).toEqual({
+        query: 'a',
+        limit: 5,
+      });
+      expect(conversationQueryFrom({ query: 'a', limit: 5, hidden: 'yes' })).toBeNull();
     });
   });
 

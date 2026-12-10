@@ -5,11 +5,13 @@ interface MenuItemProps {
   children: ReactNode;
   right?: ReactNode;
   className?: string;
+  testId?: string;
 }
 
-export function MenuItem({ onClick, children, right, className = '' }: MenuItemProps) {
+export function MenuItem({ onClick, children, right, className = '', testId }: MenuItemProps) {
   return (
     <button
+      data-testid={testId}
       onClick={onClick}
       className={`flex items-center justify-between w-full py-6 px-10 bg-transparent border-none rounded-none cursor-pointer text-left hover:bg-btn-bg ${className}`}
     >

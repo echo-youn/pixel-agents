@@ -133,6 +133,7 @@ components:
         - $ref: '#/components/schemas/DirectorySuggestions'
         - $ref: '#/components/schemas/ConversationsLoaded'
         - $ref: '#/components/schemas/ConversationSearchResults'
+        - $ref: '#/components/schemas/ConversationsChanged'
         # Terminal (standalone embedded terminal control plane)
         - $ref: '#/components/schemas/TerminalAvailability'
         - $ref: '#/components/schemas/TerminalSessionOpened'
@@ -179,6 +180,7 @@ components:
         - $ref: '#/components/schemas/RequestConversations'
         - $ref: '#/components/schemas/SearchConversations'
         - $ref: '#/components/schemas/ResumeConversation'
+        - $ref: '#/components/schemas/SetConversationHidden'
         - $ref: '#/components/schemas/RequestDiagnostics'
       discriminator: type
 
@@ -1171,6 +1173,20 @@ components:
         more:
           type: boolean
           description: More conversations match than `limit`.
+        hidden:
+          type: boolean
+          description: Echoes the request's `hidden`; the results are hidden conversations.
+
+    ConversationsChanged:
+      description: >-
+        The hidden conversations changed (one was hidden or restored). Broadcast
+        to every office; a client showing conversations asks for them again.
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: conversationsChanged
 
     FoundConversation:
       description: A conversation a search found, with the Directory it is listed under.
@@ -1826,6 +1842,9 @@ components:
         limit:
           type: integer
           description: At most this many results (more are asked for by asking again with a larger limit).
+        hidden:
+          type: boolean
+          description: Search the hidden conversations (`setConversationHidden`) instead of the listed ones.
 
     ResumeConversation:
       description: >-
@@ -1843,6 +1862,25 @@ components:
         directoryPath:
           type: string
           description: Path of the Directory the conversation was listed under.
+
+    SetConversationHidden:
+      description: >-
+        Hide a past conversation from the office's lists (the sidebar, Recent
+        and the search), or list it again. Only the office forgets it: the
+        coding agent's session is left as it is. Hiding one an agent in the
+        office is running is ignored. A change is broadcast as
+        `conversationsChanged`.
+      type: object
+      additionalProperties: false
+      required: [type, sessionId, hidden]
+      properties:
+        type:
+          const: setConversationHidden
+        sessionId:
+          type: string
+        hidden:
+          type: boolean
+          description: true hides it, false lists it again.
 
     SetShowAreas:
       description: Toggle the Areas overlay (translucent rendering on top of the office).

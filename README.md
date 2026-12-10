@@ -41,7 +41,7 @@ Claude Code is supported today; Codex, Gemini, Cursor, and others are on the roa
 - **Office layout editor** — design your office with floors, walls, furniture, and named Areas; layouts are saved across windows, export as JSON, and take external asset packs
 - **Your own team** — design your agents: a wardrobe of bodies, hair, clothes and accessories, colour pickers, a pixel editor, and custom items. The pixel art is based on the amazing work of [JIK-A-4, Metro City](https://jik-a-4.itch.io/metrocity-free-topdown-character-pack).
 - **In the browser and on your phone** — the standalone office launches agents into an embedded terminal. On a phone, via Tailscale, it can become an app with the office and the terminal a swipe apart
-- **Recent conversations** — past sessions listed per Directory, resumed with one click as the character they had
+- **Recent conversations** — past sessions listed per Directory, resumed with one click as the character they had; hide one from the list (its ×, or a long press on a phone) and bring it back from Settings → Hidden conversations — Claude Code's own session is never deleted
 - **Usage and context bars** — health bars for your plan limits, and one on every agent for the context it has left
 - **Office radio** — procedural 8-bit background music with moods and shareable song codes
 

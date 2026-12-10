@@ -12,6 +12,7 @@ import {
 } from '../constants.js';
 import { transport } from '../transport/index.js';
 import { ConversationRow, type ConversationSearchScope } from './ConversationList.js';
+import { hideAction, setConversationHidden } from './useConversations.js';
 
 interface ConversationSearchProps {
   /** Where it searches when it opens; null = closed. */
@@ -35,6 +36,9 @@ interface ConversationSearchProps {
  * searching (the office only holds what the sidebar shows); results come a
  * page at a time, the next asked for as the list scrolls near its end.
  * Mounted at App's top level, so both shells show it.
+ *
+ * A `hidden` scope (Settings' "Hidden conversations") lists the hidden
+ * conversations instead: a row there only restores, it never resumes.
  */
 export function ConversationSearch(props: ConversationSearchProps) {
   const { scope, onClose, zIndex } = props;
@@ -42,11 +46,17 @@ export function ConversationSearch(props: ConversationSearchProps) {
     <Modal
       isOpen={scope !== null}
       onClose={onClose}
-      title="Conversations"
+      title={scope?.hidden ? 'Hidden conversations' : 'Conversations'}
       zIndex={zIndex}
       className="w-[min(520px,100%)]"
     >
-      {scope && <SearchBody key={scope.directoryPath ?? ''} {...props} scope={scope} />}
+      {scope && (
+        <SearchBody
+          key={`${scope.hidden ? 'hidden' : 'shown'}:${scope.directoryPath ?? ''}`}
+          {...props}
+          scope={scope}
+        />
+      )}
     </Modal>
   );
 }
@@ -75,6 +85,9 @@ function SearchBody({
   const [answer, setAnswer] = useState<Results | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const directoryPath = directory?.directoryPath;
+  const hidden = scope.hidden === true;
+  // Counts the hide and restore announcements: each one asks again.
+  const [changes, setChanges] = useState(0);
 
   useEffect(() => inputRef.current?.focus(), []);
 
@@ -90,8 +103,10 @@ function SearchBody({
   // Ask; take only the answer to the latest question.
   useEffect(() => {
     const unsubscribe = transport.onMessage((msg) => {
+      if (msg.type === 'conversationsChanged') setChanges((n) => n + 1);
       if (msg.type !== 'conversationSearchResults') return;
       if (msg.query !== sent || msg.directoryPath !== directoryPath || msg.limit !== limit) return;
+      if ((msg.hidden ?? false) !== hidden) return;
       setAnswer({ ...msg, directoryPath: msg.directoryPath, receivedAt: Date.now() });
     });
     transport.send({
@@ -99,9 +114,10 @@ function SearchBody({
       query: sent,
       limit,
       ...(directoryPath !== undefined ? { directoryPath } : {}),
+      ...(hidden ? { hidden } : {}),
     });
     return unsubscribe;
-  }, [sent, directoryPath, limit]);
+  }, [sent, directoryPath, limit, hidden, changes]);
 
   // The answer to this search (at any page), if it came.
   const current =
@@ -131,7 +147,11 @@ function SearchBody({
           type="text"
           value={query}
           placeholder={
-            directory ? `Search ${directory.directoryName ?? ''}` : 'Search conversations'
+            directory
+              ? `Search ${directory.directoryName ?? ''}`
+              : hidden
+                ? 'Search hidden conversations'
+                : 'Search conversations'
           }
           spellCheck={false}
           autoCapitalize="off"
@@ -167,6 +187,14 @@ function SearchBody({
             key={conversation.sessionId}
             conversation={conversation}
             where={directory ? undefined : directoryName}
+            action={
+              hidden
+                ? {
+                    label: 'Restore',
+                    onPress: () => setConversationHidden(conversation.sessionId, false),
+                  }
+                : hideAction(conversation)
+            }
             onPress={() => {
               if (conversation.agentId !== undefined) onOpenAgent(conversation.agentId);
               else onResume(conversation.sessionId, path);
@@ -183,7 +211,9 @@ function SearchBody({
               ? 'Searching…'
               : sent
                 ? 'No conversation matches.'
-                : 'No conversations yet.'}
+                : hidden
+                  ? 'No hidden conversations.'
+                  : 'No conversations yet.'}
           </p>
         )}
         {loadingMore && <p className="m-0 px-10 py-8 text-sm text-text-muted">Loading more…</p>}

@@ -24,6 +24,7 @@ import {
 } from './constants.js';
 import { transcriptSuffix } from './directorySuggestions.js';
 import { writeJsonAtomic } from './jsonFileWatcher.js';
+import { isSessionId } from './sessionId.js';
 import type { AgentState } from './types.js';
 
 /**
@@ -196,9 +197,6 @@ export function liveSessions(store: AgentStateStore): Map<string, LiveSession> {
   );
 }
 
-/** A resumable session id: a UUID, never anything a CLI could read as a flag. */
-const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** What resuming a conversation needs, checked. */
 export interface ResumeRequest {
   sessionId: string;
@@ -222,7 +220,7 @@ export function resumeRequest(
 ): ResumeRequest | null {
   if (!provider.conversationTitle || !provider.buildLaunchCommand) return null;
   const { sessionId, directoryPath } = msg;
-  if (typeof sessionId !== 'string' || !SESSION_ID_PATTERN.test(sessionId)) return null;
+  if (!isSessionId(sessionId)) return null;
   if (typeof directoryPath !== 'string') return null;
   // Already in the office: nothing to bring back.
   if ([...store].some(([, agent]) => agent.sessionId === sessionId)) return null;
@@ -263,6 +261,21 @@ function directoryTranscripts(directory: Directory, provider: HookProvider): Tra
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
+/** The session a transcript holds: its file name without the provider's suffix. */
+function sessionIdOf(file: TranscriptFile, provider: HookProvider): string {
+  return path.basename(file.path, transcriptSuffix(provider.sessionFilePattern));
+}
+
+/** Whether the lists leave `sessionId` out: the user hid it and no agent in
+ *  the office runs it (a running one is listed until its agent leaves). */
+function leftOut(
+  sessionId: string,
+  live: ReadonlyMap<string, LiveSession>,
+  hidden: ReadonlySet<string>,
+): boolean {
+  return hidden.has(sessionId) && !live.has(sessionId);
+}
+
 /** A transcript as a listed conversation, or null when it has no title (a
  *  past session that never got a prompt; a running one is "New conversation"). */
 function conversationOf(
@@ -271,7 +284,7 @@ function conversationOf(
   live: ReadonlyMap<string, LiveSession>,
   looks: Looks,
 ): Conversation | null {
-  const sessionId = path.basename(file.path, transcriptSuffix(provider.sessionFilePattern));
+  const sessionId = sessionIdOf(file, provider);
   const running = live.get(sessionId);
   const title = cachedTitle(provider, file) ?? (running && NEW_CONVERSATION_TITLE);
   if (!title) return null;
@@ -310,13 +323,15 @@ function clampLimit(count: number): number {
  * the coding agent titles it) and past ones, by when they were last written,
  * at most the Directory's `limits` entry (else CONVERSATIONS_PER_DIRECTORY)
  * of them all told; `more` says older ones exist. A past one without a title
- * (a session that never got a prompt) is left out.
+ * (a session that never got a prompt) is left out, and so is one in `hidden`
+ * (hiddenSessionIds) that no agent runs: neither counts toward the limit.
  */
 export function listConversations(
   directories: readonly Directory[],
   provider: HookProvider,
   live: ReadonlyMap<string, LiveSession>,
   limits: ReadonlyMap<string, number> = new Map(),
+  hidden: ReadonlySet<string> = new Set(),
 ): DirectoryConversations[] {
   const looks = readLooks();
   const found = new Set<string>();
@@ -326,6 +341,7 @@ export function listConversations(
     let more = false;
     for (const file of directoryTranscripts(directory, provider)) {
       found.add(file.path);
+      if (leftOut(sessionIdOf(file, provider), live, hidden)) continue;
       // Past the cap, titles are read only until one says there are more.
       if (conversations.length >= limit) {
         if (!more) more = conversationOf(file, provider, live, looks) !== null;
@@ -351,6 +367,8 @@ export interface ConversationQuery {
   /** Only this Directory's (else every Directory's). */
   directoryPath?: string;
   limit: number;
+  /** Search the hidden conversations instead of the listed ones. */
+  hidden?: boolean;
 }
 
 /** A `searchConversations` request, checked; null when malformed. */
@@ -358,14 +376,17 @@ export function conversationQueryFrom(msg: {
   query?: unknown;
   directoryPath?: unknown;
   limit?: unknown;
+  hidden?: unknown;
 }): ConversationQuery | null {
   if (typeof msg.query !== 'string' || typeof msg.limit !== 'number') return null;
   if (!Number.isInteger(msg.limit)) return null;
   if (msg.directoryPath !== undefined && typeof msg.directoryPath !== 'string') return null;
+  if (msg.hidden !== undefined && typeof msg.hidden !== 'boolean') return null;
   return {
     query: msg.query.slice(0, CONVERSATION_QUERY_MAX_CHARS),
     ...(msg.directoryPath !== undefined ? { directoryPath: msg.directoryPath } : {}),
     limit: clampLimit(msg.limit),
+    ...(msg.hidden ? { hidden: true } : {}),
   };
 }
 
@@ -383,12 +404,15 @@ export function titleMatches(title: string, query: string): boolean {
  * The conversations whose title matches `query` (titleMatches), across every
  * Directory or the one asked for, newest first, at most `limit`; `more`: at
  * least one more matches. A session listed under two Directories counts once.
+ * Of the sessions in `hidden` (hiddenSessionIds) that no agent runs: none
+ * unless the query asks for the hidden ones, and then only those.
  */
 export function searchConversations(
   directories: readonly Directory[],
   provider: HookProvider,
   live: ReadonlyMap<string, LiveSession>,
-  { query, directoryPath, limit }: ConversationQuery,
+  { query, directoryPath, limit, hidden: wantHidden = false }: ConversationQuery,
+  hidden: ReadonlySet<string> = new Set(),
 ): { results: FoundConversation[]; more: boolean } {
   const looks = readLooks();
   const files = directories
@@ -400,6 +424,7 @@ export function searchConversations(
   const results: FoundConversation[] = [];
   const sessions = new Set<string>();
   for (const { file, directory } of files) {
+    if (leftOut(sessionIdOf(file, provider), live, hidden) !== wantHidden) continue;
     const conversation = conversationOf(file, provider, live, looks);
     if (!conversation || sessions.has(conversation.sessionId)) continue;
     if (!titleMatches(conversation.title, query)) continue;

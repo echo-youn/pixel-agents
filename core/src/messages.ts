@@ -53,6 +53,7 @@ export type ServerMessage =
   | DirectorySuggestions
   | ConversationsLoaded
   | ConversationSearchResults
+  | ConversationsChanged
   | TerminalAvailability
   | TerminalSessionOpened
   | TerminalSessionClosed
@@ -95,6 +96,7 @@ export type ClientMessage =
   | RequestConversations
   | SearchConversations
   | ResumeConversation
+  | SetConversationHidden
   | RequestDiagnostics;
 
 export interface ProviderCapabilities {
@@ -525,12 +527,17 @@ export interface ConversationSearchResults {
   limit: number;
   results: FoundConversation[];
   more: boolean;
+  hidden?: boolean;
 }
 
 export interface FoundConversation {
   directoryPath: string;
   directoryName: string;
   conversation: Conversation;
+}
+
+export interface ConversationsChanged {
+  type: 'conversationsChanged';
 }
 
 export interface TerminalAvailability {
@@ -752,12 +759,19 @@ export interface SearchConversations {
   query: string;
   directoryPath?: string;
   limit: number;
+  hidden?: boolean;
 }
 
 export interface ResumeConversation {
   type: 'resumeConversation';
   sessionId: string;
   directoryPath: string;
+}
+
+export interface SetConversationHidden {
+  type: 'setConversationHidden';
+  sessionId: string;
+  hidden: boolean;
 }
 
 export interface RequestDiagnostics {

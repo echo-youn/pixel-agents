@@ -37,6 +37,7 @@ import {
   listDirectories,
 } from './directories.js';
 import { collectDirectorySuggestions } from './directorySuggestions.js';
+import { hiddenSessionIds, setConversationHidden } from './hiddenConversations.js';
 import { hostDirectory } from './hostDirectory.js';
 import { readLayoutFromFile, writeLayoutToFile } from './layoutPersistence.js';
 import { handleMapsClientMessage, mapsLoadedMessage } from './mapsPersistence.js';
@@ -47,6 +48,7 @@ import { applyConsentChoice } from './providers/hook/consentExecutor.js';
 import { hooksConsentRequest } from './providers/hook/consentGate.js';
 import { claudeProvider, hookProviderById, hookProviders } from './providers/index.js';
 import { recentCharactersMessage, recordCharacterUse } from './recentCharacters.js';
+import { isSessionId } from './sessionId.js';
 import { launchStandaloneAgent } from './terminal/standaloneAgentLauncher.js';
 import type { TerminalSessions } from './terminal/terminalSessions.js';
 import {
@@ -217,6 +219,7 @@ export function handleClientMessage(
           conversationProvider,
           liveSessions(store),
           conversationLimitsFrom(msg.limits),
+          hiddenSessionIds(),
         ),
       });
       break;
@@ -234,6 +237,7 @@ export function handleClientMessage(
           conversationProvider,
           liveSessions(store),
           query,
+          hiddenSessionIds(),
         ),
       });
       break;
@@ -256,6 +260,19 @@ export function handleClientMessage(
           },
         },
       );
+      break;
+    }
+
+    case 'setConversationHidden': {
+      if (!ctx.ptyManager || !conversationProvider) break;
+      const { sessionId, hidden } = msg;
+      if (!isSessionId(sessionId) || typeof hidden !== 'boolean') break;
+      // A running one has no hide button; a stale list on another device may still ask.
+      if (hidden && liveSessions(store).has(sessionId)) break;
+      // Replies are point-to-point, so every office is told to ask again.
+      if (setConversationHidden(sessionId, hidden)) {
+        store.broadcast({ type: 'conversationsChanged' });
+      }
       break;
     }
 
