@@ -152,7 +152,7 @@ The inactive form where the agent asked the user something and is blocked on a r
 The inactive form where the agent is blocked until the user approves a tool use. Unlike the other two forms, it can occur mid-turn.
 
 **Monitoring**:
-An inactive agent whose session left a monitor running: a watch in the background that reports to the session between turns (Claude Code's Monitor tool). A monitoring agent stays in its seat, seated and not typing, instead of wandering or going to its waiting area, until its last monitor ends.
+An inactive agent whose session left a monitor running: a watch in the background that reports to the session between turns (Claude Code's Monitor tool, or a recurring scheduled job, which runs its prompt in the session on every match of its cron expression). A monitoring agent stays in its seat, seated and not typing, instead of wandering or going to its waiting area, until its last monitor ends.
 _Avoid_: watching, background work (a background command or a background sub-agent is not a monitor)
 
 **Activity label**:

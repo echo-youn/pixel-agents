@@ -94,6 +94,75 @@ function stoppedRecord(taskId = TASK): string {
   });
 }
 
+/**
+ * Scheduled-job records as Claude Code writes them (2.1.341 for the calls made
+ * from a script, sessions of 2026-11-13 and 2026-12-10), cut down the same way.
+ */
+const JOB = '58487ddb';
+const JOB_CREATED_AT = '2026-12-10T04:43:07.240Z';
+const JOB_MAX_AGE_MS = 2_592_000_000;
+
+/** The CronCreate tool's result. A direct call's content is a sentence and an
+ *  older CLI's result has no `maxAgeMs`; a call made from a script has empty content. */
+function jobRecord(result: Record<string, unknown>, content = ''): string {
+  return JSON.stringify({
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'repl_84147465', content }],
+    },
+    timestamp: JOB_CREATED_AT,
+    toolUseResult: result,
+  });
+}
+
+const recurringJob = (id = JOB): string =>
+  jobRecord({
+    id,
+    humanSchedule: 'Every 5 minutes',
+    recurring: true,
+    durable: false,
+    nextFireAt: 1796878072177,
+    maxAgeMs: JOB_MAX_AGE_MS,
+  });
+
+/** An older CLI's direct call: no `maxAgeMs`. */
+const recurringJobWithoutLimit = (): string =>
+  jobRecord(
+    {
+      id: 'cd58039e',
+      humanSchedule: 'Every 3 minutes',
+      recurring: true,
+      durable: false,
+      nextFireAt: 1794553092191.1814,
+    },
+    'Scheduled recurring job cd58039e (Every 3 minutes). Next run: Nov 13 3:58pm.',
+  );
+
+const oneShotJob = (): string =>
+  jobRecord({
+    id: '5e43a778',
+    humanSchedule: '17 3 1 1 *',
+    recurring: false,
+    durable: false,
+    nextFireAt: 1798741020000,
+  });
+
+/** The CronDelete tool's result. */
+const jobDeleted = (id = JOB): string => jobRecord({ id });
+
+/** One run of a job. */
+const jobFired = (id = JOB): string =>
+  JSON.stringify({
+    type: 'system',
+    subtype: 'scheduled_task_fire',
+    content: 'Running scheduled task (Dec 10 1:47pm)',
+    timestamp: '2026-12-10T04:47:52.272Z',
+    taskId: id,
+    cron: '*/5 * * * *',
+    prompt: 'check the thread',
+  });
+
 function createAgent(): AgentState {
   return {
     id: 1,
@@ -142,6 +211,33 @@ describe('readMonitorChanges (Claude)', () => {
   it('reads an end from the expiry notice, the stream-ended notice and a TaskStop result', () => {
     for (const record of [expiredNotice(), streamEndedNotice(), stoppedRecord()]) {
       expect(readMonitorChanges(JSON.parse(record))).toEqual({ started: [], ended: [TASK] });
+    }
+  });
+
+  it('reads a recurring scheduled job as a start, ending when the CLI deletes it', () => {
+    expect(readMonitorChanges(JSON.parse(recurringJob()))).toEqual({
+      started: [{ taskId: JOB, endsAt: Date.parse(JOB_CREATED_AT) + JOB_MAX_AGE_MS }],
+      ended: [],
+    });
+  });
+
+  it('reads a recurring scheduled job with no stated limit as a start without an end time', () => {
+    expect(readMonitorChanges(JSON.parse(recurringJobWithoutLimit()))).toEqual({
+      started: [{ taskId: 'cd58039e', endsAt: undefined }],
+      ended: [],
+    });
+  });
+
+  it('reads an end from a CronDelete result', () => {
+    expect(readMonitorChanges(JSON.parse(jobDeleted()))).toEqual({ started: [], ended: [JOB] });
+  });
+
+  it('reads no change from a one-shot job, a run of a job, a job list or a failed delete', () => {
+    const jobList = jobRecord({ jobs: [{ id: JOB, recurring: true, nextFireAt: 1796878072177 }] });
+    const failedDelete = jobRecord({ error: "No scheduled job with id 'deadbeef'" });
+    const otherId = jobRecord({ id: 'not-a-job-id' });
+    for (const record of [oneShotJob(), jobFired(), jobList, failedDelete, otherId]) {
+      expect(readMonitorChanges(JSON.parse(record))).toBeNull();
     }
   });
 
@@ -201,6 +297,18 @@ describe('an agent with a live monitor', () => {
     feed(streamEndedNotice('bpb612agc'), startRecord('bpb612agc', 'repl_da13e0bc'));
     expect(monitoring).toEqual([]);
     expect(agent.monitors?.size).toBe(0);
+  });
+
+  it('keeps monitoring through the runs of a recurring scheduled job until it is deleted', () => {
+    feed(recurringJob(), jobFired(), jobFired());
+    expect(monitoring).toEqual([true]);
+    feed(jobDeleted());
+    expect(monitoring).toEqual([true, false]);
+  });
+
+  it('does not monitor for a one-shot scheduled job', () => {
+    feed(oneShotJob());
+    expect(monitoring).toEqual([]);
   });
 
   it('ignores the end of a task that is no monitor', () => {

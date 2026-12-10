@@ -186,7 +186,7 @@ export interface HookProvider {
 
   /** The monitors a transcript record starts or ends: a watch the session left
    *  running in the background, which reports to it between turns (Claude: the
-   *  Monitor tool). The office keeps an agent with a live monitor in its seat
+   *  Monitor tool, and a recurring scheduled job). The office keeps an agent with a live monitor in its seat
    *  between turns. Returns null for a record that changes none. Undefined =
    *  this CLI has no monitors. */
   readMonitorChanges?(record: Record<string, unknown>): MonitorChanges | null;
