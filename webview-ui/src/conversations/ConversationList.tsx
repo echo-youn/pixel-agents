@@ -461,16 +461,25 @@ export function ConversationRow({
             </span>
           )}
         </span>
-        <RowTrail
-          running={agentId !== undefined}
-          status={status}
-          at={updatedAt}
-          now={now}
-          testId="conversation-status"
-        />
+        {/* Out of sight while the hide button shows: the button is narrower
+            than a date, which would show beside it. */}
+        <span
+          data-testid="conversation-trail"
+          className={`shrink-0 flex items-center ${
+            hide ? (armed ? 'invisible' : 'pointer-fine:group-hover:invisible') : ''
+          }`}
+        >
+          <RowTrail
+            running={agentId !== undefined}
+            status={status}
+            at={updatedAt}
+            now={now}
+            testId="conversation-status"
+          />
+        </span>
       </button>
       {hide && (
-        // Over the row's end, covering its age. Unseen, it takes no press (a
+        // Over the row's end, in place of its age. Unseen, it takes no press (a
         // tap there is the row's) but still takes keyboard focus.
         <button
           type="button"

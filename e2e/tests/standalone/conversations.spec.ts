@@ -256,6 +256,8 @@ test.describe('Standalone / conversation sidebar', () => {
 
     // Hidden from its row: gone from Recent, which still lists five.
     await recent.first().hover();
+    // The row's age makes way for the hide button.
+    await expect(recent.first().getByTestId('conversation-trail')).toBeHidden();
     await sidebar
       .getByTestId('recent-conversations')
       .getByTestId('conversation-hide')

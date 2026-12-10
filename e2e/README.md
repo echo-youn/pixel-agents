@@ -274,7 +274,7 @@ This section is auto-generated. Do not edit between the markers; CI fails on dri
 - `e2e/standalone/conversations.spec.ts:54` — a closed conversation is listed with its title and resumes as the same character in the same seat (Standalone / conversation sidebar)
 - `e2e/standalone/conversations.spec.ts:153` — a Directory lists five past conversations, shows five more on request, and the search finds any of them (Standalone / conversation sidebar)
 - `e2e/standalone/conversations.spec.ts:232` — a hidden conversation leaves the list and the search, and comes back from Settings (Standalone / conversation sidebar)
-- `e2e/standalone/conversations.spec.ts:293` — a Directory added or deleted gains or loses its section at once, no reload (Standalone / conversation sidebar)
+- `e2e/standalone/conversations.spec.ts:295` — a Directory added or deleted gains or loses its section at once, no reload (Standalone / conversation sidebar)
 - `e2e/standalone/directory-modal.spec.ts:45` — Enter on Cancel cancels and Enter on an Area toggles it; neither saves (Standalone / Directory modal keyboard)
 - `e2e/standalone/directory-modal.spec.ts:79` — Enter in the path field saves (Standalone / Directory modal keyboard)
 - `e2e/standalone/directory-modal.spec.ts:100` — an unnamed Directory keeps its Area under the name the host gave it (Standalone / Directory Area mapping)
