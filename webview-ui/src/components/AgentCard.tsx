@@ -1,4 +1,5 @@
 import { CARD_CONTEXT_BAR_HEIGHT_PX, CARD_MUGSHOT_CROP_TOP_ROW } from '../constants.js';
+import { contextMenuHandler } from '../contextMenu/contextMenuStore.js';
 import { ContextBar } from '../office/ContextBar.js';
 import { contextLeft, useAgentContextUsed } from '../office/contextGauge.js';
 import type { CardVariant, CloseMode } from './cardBar.js';
@@ -50,7 +51,8 @@ interface AgentCardProps {
 
 /** One agent's card in the terminal sidebar — mug shot beside a
  *  close-button/status-dot column. The cards double as the terminal panel's
- *  tabs: clicking one selects that agent's pane. */
+ *  tabs: clicking one selects that agent's pane. A right-click offers the
+ *  same press and the × in the app's context menu. */
 export function AgentCard({
   agentId,
   variant,
@@ -65,6 +67,10 @@ export function AgentCard({
     <div
       className={`group relative pointer-events-auto flex items-stretch gap-1 p-1 cursor-pointer border-2 shrink-0 ${CARD_VARIANT[variant]}`}
       onClick={() => onSelect(agentId)}
+      onContextMenu={contextMenuHandler(() => [
+        { label: 'Open terminal', onPress: () => onSelect(agentId) },
+        { label: 'Close agent', onPress: () => onClose(agentId) },
+      ])}
       title={`Agent ${agentId}`}
     >
       <CharacterMugShot

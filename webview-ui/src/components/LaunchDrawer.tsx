@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { LAUNCH_DRAWER_PENCIL_GAP_PX } from '../constants.js';
+import { contextMenuHandler } from '../contextMenu/contextMenuStore.js';
 import type { Directory } from '../hooks/useExtensionMessages.js';
 import { useLongPress } from '../hooks/useLongPress.js';
 import { DirectoryCharacterStrip } from './DirectoryCharacterStrip.js';
@@ -221,7 +222,8 @@ function DirectoryRow({
     // The row is one hover surface: its background spans the main button and
     // the mug shots, so they read as one item.
     // select-none + no touch callout keep a long-press from starting iOS text
-    // selection; the context menu is Android's long-press, already spoken for.
+    // selection. A right-click opens the app's menu (Launch, and Edit on a
+    // user row); Android's long-press fires contextmenu too and opens nothing.
     <div
       data-testid="directory-row"
       className={`flex items-stretch hover:bg-btn-bg select-none [-webkit-touch-callout:none] ${
@@ -230,9 +232,10 @@ function DirectoryRow({
       {...longPress.handlers}
       onMouseEnter={(e) => onHover(directory, e.currentTarget)}
       onFocus={(e) => onHover(directory, e.currentTarget)}
-      onContextMenu={(e) => {
-        if (editable) e.preventDefault();
-      }}
+      onContextMenu={contextMenuHandler(() => [
+        { label: 'Launch', onPress: () => onSelect(directory) },
+        ...(editable ? [{ label: 'Edit', onPress: () => onEditDirectory(directory) }] : []),
+      ])}
     >
       <DropdownItem onClick={() => launch()} className="flex-1 min-w-0 text-base">
         <span className="flex items-center justify-between gap-10">
