@@ -425,7 +425,7 @@ export function ConversationRow({
       ref={rowRef}
       className={`group relative flex items-center ${restore ? '' : 'hover:bg-btn-bg'} ${hide ? 'select-none [-webkit-touch-callout:none]' : ''}`}
       onContextMenu={(e) => {
-        if (hide && armed) e.preventDefault();
+        if (hide) e.preventDefault();
       }}
     >
       <button
