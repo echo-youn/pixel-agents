@@ -292,6 +292,54 @@ test.describe('Standalone / conversation sidebar', () => {
     await expect(recent.first()).toContainText('Chat 8');
   });
 
+  test("a right-click opens the app's own menu on a conversation, and nothing elsewhere @area:standalone", async ({
+    page,
+    standalone,
+  }) => {
+    // Eight past conversations on disk, as in the tests above.
+    const projectDir = path.join(
+      standalone.tmpHome,
+      '.claude',
+      'projects',
+      fs.realpathSync(standalone.workspaceDir).replace(/[^a-zA-Z0-9-]/g, '-'),
+    );
+    fs.mkdirSync(projectDir, { recursive: true });
+    const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+    const base = Date.now() / 1000 - 3600;
+    for (let i = 1; i <= 8; i++) {
+      const file = path.join(projectDir, `${uuid(i)}.jsonl`);
+      fs.writeFileSync(file, JSON.stringify({ type: 'ai-title', aiTitle: `Chat ${i}` }) + '\n');
+      fs.utimesSync(file, base + i * 60, base + i * 60);
+    }
+    await page.reload();
+
+    const sidebar = page.getByTestId('conversation-sidebar');
+    const recent = sidebar.getByTestId('recent-conversations').getByTestId('conversation-row');
+    await expect(recent.first()).toContainText('Chat 8');
+    const menu = page.getByTestId('context-menu');
+
+    // A past conversation's menu offers what its row does.
+    await recent.first().click({ button: 'right' });
+    await expect(menu.getByRole('menuitem')).toHaveText(['Resume', 'Hide']);
+
+    // Escape closes it and nothing else happened.
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(recent.first()).toContainText('Chat 8');
+
+    // A right-click where nothing has a menu opens none, and closes an open one.
+    await recent.first().click({ button: 'right' });
+    await expect(menu).toBeVisible();
+    await sidebar.getByText('By Directory').click({ button: 'right' });
+    await expect(menu).toHaveCount(0);
+
+    // Hide, from the menu.
+    await recent.first().click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Hide' }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(recent.first()).toContainText('Chat 7');
+  });
+
   test('a Directory added or deleted gains or loses its section at once, no reload @area:standalone', async ({
     page,
     standalone,
