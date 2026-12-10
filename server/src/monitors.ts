@@ -45,8 +45,11 @@ export function applyMonitorChanges(
     }
     // A start whose task already ended starts nothing: a monitor started from a
     // script has its start record written after its end notice.
+    // A start that states no limit leaves a live monitor's known limit alone:
+    // a scheduled job's runs are starts too, and only its creation states one.
     for (const { taskId, endsAt } of changes.started) {
-      if (!ended.has(taskId)) monitors.set(taskId, endsAt);
+      if (ended.has(taskId)) continue;
+      if (endsAt !== undefined || !monitors.has(taskId)) monitors.set(taskId, endsAt);
     }
   });
 }

@@ -74,8 +74,9 @@ export type AgentEvent =
 
 /** The monitors one transcript record starts or ends, as the provider reads them. */
 export interface MonitorChanges {
-  /** Monitors the record starts. `endsAt` (ms since the epoch) is when the CLI
-   *  itself ends the monitor at the latest; absent when the record states no limit. */
+  /** Monitors the record starts, or shows to be live. `endsAt` (ms since the
+   *  epoch) is when the CLI itself ends the monitor at the latest; absent when the
+   *  record states no limit, which leaves a live monitor's known limit as it is. */
   started: { taskId: string; endsAt?: number }[];
   /** Task ids the record reports as ended. An id that is no monitor's is allowed. */
   ended: string[];

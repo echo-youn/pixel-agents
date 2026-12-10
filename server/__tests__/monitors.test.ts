@@ -152,14 +152,14 @@ const oneShotJob = (): string =>
 const jobDeleted = (id = JOB): string => jobRecord({ id });
 
 /** One run of a job. */
-const jobFired = (id = JOB): string =>
+const jobFired = (id = JOB, cron = '*/5 * * * *'): string =>
   JSON.stringify({
     type: 'system',
     subtype: 'scheduled_task_fire',
     content: 'Running scheduled task (Dec 10 1:47pm)',
     timestamp: '2026-12-10T04:47:52.272Z',
     taskId: id,
-    cron: '*/5 * * * *',
+    cron,
     prompt: 'check the thread',
   });
 
@@ -232,11 +232,41 @@ describe('readMonitorChanges (Claude)', () => {
     expect(readMonitorChanges(JSON.parse(jobDeleted()))).toEqual({ started: [], ended: [JOB] });
   });
 
-  it('reads no change from a one-shot job, a run of a job, a job list or a failed delete', () => {
-    const jobList = jobRecord({ jobs: [{ id: JOB, recurring: true, nextFireAt: 1796878072177 }] });
+  it('reads a run of a job and the recurring jobs of a job list as starts with no end time', () => {
+    // A CronList result: a one-shot job has no `recurring`.
+    const jobList = jobRecord({
+      jobs: [
+        {
+          id: JOB,
+          cron: '*/5 * * * *',
+          recurring: true,
+          durable: false,
+          nextFireAt: 1796878072177,
+        },
+        { id: '5e43a778', cron: '17 3 1 1 *', durable: false, nextFireAt: 1798741020000 },
+      ],
+    });
+    for (const record of [jobFired(), jobList]) {
+      expect(readMonitorChanges(JSON.parse(record))).toEqual({
+        started: [{ taskId: JOB }],
+        ended: [],
+      });
+    }
+  });
+
+  it('reads the creation of a one-shot job as an end', () => {
+    expect(readMonitorChanges(JSON.parse(oneShotJob()))).toEqual({
+      started: [],
+      ended: ['5e43a778'],
+    });
+  });
+
+  it('reads no change from a run under a one-shot cron, an empty job list or a failed delete', () => {
+    const oneShotRun = jobFired('5e43a778', '17 3 1 1 *');
+    const emptyList = jobRecord({ jobs: [] });
     const failedDelete = jobRecord({ error: "No scheduled job with id 'deadbeef'" });
     const otherId = jobRecord({ id: 'not-a-job-id' });
-    for (const record of [oneShotJob(), jobFired(), jobList, failedDelete, otherId]) {
+    for (const record of [oneShotRun, emptyList, failedDelete, otherId]) {
       expect(readMonitorChanges(JSON.parse(record))).toBeNull();
     }
   });
@@ -306,9 +336,21 @@ describe('an agent with a live monitor', () => {
     expect(monitoring).toEqual([true, false]);
   });
 
-  it('does not monitor for a one-shot scheduled job', () => {
-    feed(oneShotJob());
+  it('does not monitor for a one-shot scheduled job, nor when it runs', () => {
+    feed(oneShotJob(), jobFired('5e43a778'));
     expect(monitoring).toEqual([]);
+  });
+
+  it('starts monitoring at the next run of a job created before it was watched', () => {
+    feed(jobFired());
+    expect(monitoring).toEqual([true]);
+    feed(jobDeleted());
+    expect(monitoring).toEqual([true, false]);
+  });
+
+  it('keeps the time the CLI deletes a job at through its runs', () => {
+    feed(recurringJob(), jobFired());
+    expect(agent.monitors?.get(JOB)).toBe(Date.parse(JOB_CREATED_AT) + JOB_MAX_AGE_MS);
   });
 
   it('ignores the end of a task that is no monitor', () => {
