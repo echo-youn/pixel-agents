@@ -902,3 +902,13 @@ export const MUSIC_VERSION_GAP_PX = 6;
 export const VERSION_LABEL_BOTTOM_PX = 10;
 /** The update notice / changelog tooltip, this far above the label's spot. */
 export const VERSION_NOTICE_ABOVE_PX = 34;
+
+// ── Context menu (the app's own right-click menu) ───────────
+/** Above every modal and the Characters view: a menu opens over whatever was right-clicked. */
+export const CONTEXT_MENU_Z_INDEX = 100;
+/** The least room kept between the context menu and the viewport's edges. */
+export const CONTEXT_MENU_MARGIN_PX = 4;
+/** Input types that hold no text: a right-click on one gets no browser menu. */
+export const NON_TEXT_INPUT_TYPES = ['range', 'color', 'checkbox', 'radio', 'file'];
+/** Where a right-click keeps the browser's own menu: text fields and the terminal (xterm's root), whose copy and paste live there. */
+export const BROWSER_MENU_SELECTOR = `input:not(${NON_TEXT_INPUT_TYPES.map((type) => `[type="${type}"]`).join(', ')}), textarea, [contenteditable="true"], .xterm`;

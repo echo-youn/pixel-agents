@@ -1,4 +1,5 @@
 import { ROSTER_ARROW_WIDTH_PX, ROSTER_HOVER_CLOSE_DELAY_MS } from '../constants.js';
+import { contextMenu } from '../contextMenu/contextMenuStore.js';
 import type { Directory } from '../hooks/useExtensionMessages.js';
 import { useHoverPin } from '../hooks/useHoverPin.js';
 import { popClass, usePresence } from '../hooks/usePresence.js';
@@ -84,7 +85,9 @@ export function BottomToolbar({
     open: menus.openDrawer,
     close: closeDrawer,
     closeDelayMs: 0,
-    holdOpen: () => !!menus.pendingPick,
+    // Nor does the pointer moving onto a row's context menu, drawn outside
+    // the drawer: the row the menu is about stays in view.
+    holdOpen: () => !!menus.pendingPick || contextMenu.getState() !== null,
   });
 
   // Hovering the arrow opens the roster, as hovering the + opens its drawer;

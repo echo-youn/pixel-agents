@@ -22,6 +22,7 @@ import { Modal } from './components/ui/Modal.js';
 import { VersionIndicator } from './components/VersionIndicator.js';
 import { MobileZoomLevel, ZoomControls } from './components/ZoomControls.js';
 import { CONVERSATION_SIDEBAR_WIDTH_PX, OFFICE_CANVAS_TEST_ID } from './constants.js';
+import { ContextMenuHost } from './contextMenu/ContextMenuHost.js';
 import type { ConversationSearchScope } from './conversations/ConversationList.js';
 import { ConversationSearch } from './conversations/ConversationSearch.js';
 import { ConversationSidebar } from './conversations/ConversationSidebar.js';
@@ -1104,6 +1105,9 @@ function App() {
       {isCharactersOpen && !officeReadOnly && (
         <CharactersView phone={isMobile} onClose={closeCharacters} />
       )}
+
+      {/* The app's right-click menu, over everything (see ContextMenuHost). */}
+      <ContextMenuHost />
 
       <SettingsModal
         isOpen={isSettingsOpen}

@@ -15,6 +15,7 @@ import {
   MUGSHOT_CROP_SIDE_PX,
   RECENT_CONVERSATIONS_COUNT,
 } from '../constants.js';
+import { contextMenuHandler } from '../contextMenu/contextMenuStore.js';
 import { useDismiss } from '../hooks/useDismiss.js';
 import { useLongPress } from '../hooks/useLongPress.js';
 import { prefersReducedMotion } from '../hooks/usePresence.js';
@@ -398,6 +399,8 @@ export interface RowProps {
  * One conversation: mug shot, title, and its status dot or age. With a
  * `Hide` action a touch long-press shows the hide button until a press
  * elsewhere (a mouse gets it on hover), and that long press is not a tap.
+ * A right-click offers the same in the app's context menu: Resume and Hide
+ * for a past one, Go to agent for a running one, Restore in the hidden list.
  */
 export function ConversationRow({
   conversation,
@@ -420,13 +423,21 @@ export function ConversationRow({
   useDismiss(armed, rowRef, disarm);
   return (
     // select-none + no touch callout keep the long press from starting iOS
-    // text selection; the context menu is Android's long press.
+    // text selection. A right-click opens the app's menu with what the row
+    // does; Android's long press fires contextmenu too and opens nothing.
     <div
       ref={rowRef}
       className={`group relative flex items-center ${restore ? '' : 'hover:bg-btn-bg'} ${hide ? 'select-none [-webkit-touch-callout:none]' : ''}`}
-      onContextMenu={(e) => {
-        if (hide) e.preventDefault();
-      }}
+      onContextMenu={contextMenuHandler(() =>
+        restore
+          ? [{ label: 'Restore', onPress: restore.onPress }]
+          : agentId !== undefined
+            ? [{ label: 'Go to agent', onPress }]
+            : [
+                { label: 'Resume', onPress },
+                ...(hide ? [{ label: 'Hide', onPress: hide.onPress }] : []),
+              ],
+      )}
     >
       <button
         type="button"
