@@ -1,23 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { DirectoryConversations } from '../../../core/src/messages.js';
+import type { Conversation, DirectoryConversations } from '../../../core/src/messages.js';
 import {
   CONVERSATIONS_REFRESH_DEBOUNCE_MS,
   CONVERSATIONS_REFRESH_INTERVAL_MS,
 } from '../constants.js';
 import { transport } from '../transport/index.js';
+import type { RowAction } from './ConversationList.js';
 
 /** Messages after which the list may have changed: an agent arrived (its
  *  conversation leaves the list), left (it joins), a reconnect resynced, an
  *  agent's turn started or ended (its transcript now exists, or its title
  *  was written — the desktop sidebar stays open, so nothing else would ask),
- *  or a Directory was added, renamed or removed (one section per Directory). */
+ *  a Directory was added, renamed or removed (one section per Directory), or
+ *  a conversation was hidden or restored (on this device or another). */
 const REFRESH_ON = new Set([
   'agentCreated',
   'agentClosed',
   'existingAgents',
   'agentStatus',
   'directoriesLoaded',
+  'conversationsChanged',
 ]);
 
 export interface ConversationList {
@@ -80,4 +83,19 @@ export function useConversations(
  *  agent wore (an agentCreated follows, then its terminal). */
 export function resumeConversation(sessionId: string, directoryPath: string): void {
   transport.send({ type: 'resumeConversation', sessionId, directoryPath });
+}
+
+/**
+ * Hide a past conversation from the office's lists (`hidden` true) or list it
+ * again (false). Only the office forgets it; the coding agent's session
+ * stays. The server answers every office with `conversationsChanged`.
+ */
+export function setConversationHidden(sessionId: string, hidden: boolean): void {
+  transport.send({ type: 'setConversationHidden', sessionId, hidden });
+}
+
+/** The hide button of a past conversation's row (a running one has none). */
+export function hideAction(conversation: Conversation): RowAction | undefined {
+  if (conversation.agentId !== undefined) return undefined;
+  return { label: 'Hide', onPress: () => setConversationHidden(conversation.sessionId, true) };
 }
