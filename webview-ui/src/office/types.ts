@@ -247,6 +247,9 @@ export interface Character extends Blinker {
    *  agent with a seat stays in it between turns, seated and not typing: it neither
    *  wanders nor goes to its waiting Area. */
   monitoring: boolean;
+  /** Whether every live monitor of the agent's session is a job that runs on a
+   *  schedule (agentMonitoring.scheduled). False while it is not monitoring. */
+  monitoringScheduled: boolean;
   /** Assigned seat uid, or null if no seat */
   seatId: string | null;
   /** Active speech bubble type, or null if none showing */

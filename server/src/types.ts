@@ -2,6 +2,14 @@ import type * as vscode from 'vscode';
 
 import type { BackgroundSpawns } from './backgroundSpawns.js';
 
+/** One live monitor of a session (monitors.ts). */
+export interface LiveMonitor {
+  /** When the CLI ends it at the latest (ms since the epoch); absent when it stated no limit. */
+  endsAt?: number;
+  /** True for a job that runs on a schedule, false for a watch. */
+  scheduled: boolean;
+}
+
 export interface AgentState {
   id: number;
   sessionId: string;
@@ -21,11 +29,9 @@ export interface AgentState {
   /** Live background spawns (they stay alive past their tool_result, until
    *  the completion queue-operation), see BackgroundSpawns. */
   backgroundSpawns: BackgroundSpawns;
-  /** The session's live monitors (see monitors.ts): task id → when the CLI ends
-   *  it at the latest (ms since the epoch), undefined when it stated no limit.
-   *  Absent = none seen. Never persisted: a resumed session's monitors ended
-   *  with its process. */
-  monitors?: Map<string, number | undefined>;
+  /** The session's live monitors (see monitors.ts) by task id. Absent = none
+   *  seen. Never persisted: a resumed session's monitors ended with its process. */
+  monitors?: Map<string, LiveMonitor>;
   /** Task ids the transcript reported as ended (monitors.ts). A monitor started
    *  from a script has its end written BEFORE its start record, which is only
    *  written when the script ends: a start naming one of these starts nothing. */

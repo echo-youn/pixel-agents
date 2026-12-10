@@ -76,8 +76,9 @@ export type AgentEvent =
 export interface MonitorChanges {
   /** Monitors the record starts, or shows to be live. `endsAt` (ms since the
    *  epoch) is when the CLI itself ends the monitor at the latest; absent when the
-   *  record states no limit, which leaves a live monitor's known limit as it is. */
-  started: { taskId: string; endsAt?: number }[];
+   *  record states no limit, which leaves a live monitor's known limit as it is.
+   *  `scheduled` is true for a job that runs on a schedule, absent for a watch. */
+  started: { taskId: string; endsAt?: number; scheduled?: boolean }[];
   /** Task ids the record reports as ended. An id that is no monitor's is allowed. */
   ended: string[];
 }

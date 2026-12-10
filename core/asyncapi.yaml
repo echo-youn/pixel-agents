@@ -526,6 +526,12 @@ components:
           type: integer
         monitoring:
           type: boolean
+        scheduled:
+          description: |
+            True when every live monitor is a job that runs on a schedule. The
+            office then labels the agent "Scheduled" instead of "Monitoring".
+            Absent = false.
+          type: boolean
 
     LayoutLoaded:
       description: |

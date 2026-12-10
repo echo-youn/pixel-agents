@@ -216,14 +216,16 @@ describe('readMonitorChanges (Claude)', () => {
 
   it('reads a recurring scheduled job as a start, ending when the CLI deletes it', () => {
     expect(readMonitorChanges(JSON.parse(recurringJob()))).toEqual({
-      started: [{ taskId: JOB, endsAt: Date.parse(JOB_CREATED_AT) + JOB_MAX_AGE_MS }],
+      started: [
+        { taskId: JOB, endsAt: Date.parse(JOB_CREATED_AT) + JOB_MAX_AGE_MS, scheduled: true },
+      ],
       ended: [],
     });
   });
 
   it('reads a recurring scheduled job with no stated limit as a start without an end time', () => {
     expect(readMonitorChanges(JSON.parse(recurringJobWithoutLimit()))).toEqual({
-      started: [{ taskId: 'cd58039e', endsAt: undefined }],
+      started: [{ taskId: 'cd58039e', endsAt: undefined, scheduled: true }],
       ended: [],
     });
   });
@@ -248,7 +250,7 @@ describe('readMonitorChanges (Claude)', () => {
     });
     for (const record of [jobFired(), jobList]) {
       expect(readMonitorChanges(JSON.parse(record))).toEqual({
-        started: [{ taskId: JOB }],
+        started: [{ taskId: JOB, scheduled: true }],
         ended: [],
       });
     }
@@ -350,7 +352,23 @@ describe('an agent with a live monitor', () => {
 
   it('keeps the time the CLI deletes a job at through its runs', () => {
     feed(recurringJob(), jobFired());
-    expect(agent.monitors?.get(JOB)).toBe(Date.parse(JOB_CREATED_AT) + JOB_MAX_AGE_MS);
+    expect(agent.monitors?.get(JOB)?.endsAt).toBe(Date.parse(JOB_CREATED_AT) + JOB_MAX_AGE_MS);
+  });
+
+  it('says whether every live monitor is a scheduled job, and again when that changes', () => {
+    const scheduled: unknown[] = [];
+    store.on('broadcast', (message: Record<string, unknown>) => {
+      if (message.type === 'agentMonitoring') scheduled.push(message.scheduled);
+    });
+    feed(recurringJob());
+    expect(scheduled).toEqual([true]);
+    feed(startRecord());
+    expect(scheduled).toEqual([true, false]);
+    feed(stoppedRecord());
+    expect(scheduled).toEqual([true, false, true]);
+    feed(jobDeleted());
+    expect(scheduled).toEqual([true, false, true, false]);
+    expect(monitoring).toEqual([true, true, true, false]);
   });
 
   it('ignores the end of a task that is no monitor', () => {

@@ -81,6 +81,7 @@ export function createCharacter(
     wanderLimit: randomInt(WANDER_MOVES_BEFORE_REST_MIN, WANDER_MOVES_BEFORE_REST_MAX),
     isActive: true,
     monitoring: false,
+    monitoringScheduled: false,
     seatId,
     bubbleType: null,
     bubbleTimer: 0,

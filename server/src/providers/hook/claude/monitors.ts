@@ -60,7 +60,9 @@ export function readMonitorChanges(record: Record<string, unknown>): MonitorChan
       typeof record.taskId === 'string' &&
       typeof record.cron === 'string' &&
       !ONE_SHOT_CRON.test(record.cron);
-    return runsRecurringJob ? { started: [{ taskId: record.taskId as string }], ended: [] } : null;
+    return runsRecurringJob
+      ? { started: [{ taskId: record.taskId as string, scheduled: true }], ended: [] }
+      : null;
   }
   if (record.type !== 'user' || !isRecord(record.toolUseResult)) return null;
   const result = record.toolUseResult;
@@ -84,12 +86,12 @@ export function readMonitorChanges(record: Record<string, unknown>): MonitorChan
       typeof result.maxAgeMs === 'number'
         ? (Number.isNaN(createdAt) ? Date.now() : createdAt) + result.maxAgeMs
         : undefined;
-    return { started: [{ taskId: result.id, endsAt }], ended: [] };
+    return { started: [{ taskId: result.id, endsAt, scheduled: true }], ended: [] };
   }
   if (Array.isArray(result.jobs)) {
     const started = result.jobs
       .filter((job) => isRecord(job) && typeof job.id === 'string' && job.recurring === true)
-      .map((job) => ({ taskId: (job as { id: string }).id }));
+      .map((job) => ({ taskId: (job as { id: string }).id, scheduled: true }));
     return started.length > 0 ? { started, ended: [] } : null;
   }
   // The id's form is checked because `{ id }` is a shape other tools' results

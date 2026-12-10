@@ -33,6 +33,10 @@ import { CharacterState } from '../types.js';
 // going idle waiting on the user (Notification(idle_prompt)) additionally
 // surfaces this label. Driven by Character.waitingAwaitingInput.
 const WAITING_INPUT_ACTIVITY_TEXT = 'Waiting for input';
+/** The label of an agent between turns whose session has a live monitor. */
+const MONITORING_ACTIVITY_TEXT = 'Monitoring';
+/** The same, when every live monitor is a job that runs on a schedule. */
+const SCHEDULED_ACTIVITY_TEXT = 'Scheduled';
 
 interface ToolOverlayProps {
   officeState: OfficeState;
@@ -47,13 +51,18 @@ interface ToolOverlayProps {
   alwaysShowOverlay: boolean;
 }
 
-/** Derive a short human-readable activity string from tools/status */
+/**
+ * Derive a short human-readable activity string from tools/status.
+ * An agent with nothing else to show reads "Idle", or, while its session has a
+ * live monitor, "Monitoring" ("Scheduled" when `monitoring` is 'scheduled').
+ */
 function getActivityText(
   agentId: number,
   agentTools: Record<number, ToolActivity[]>,
   isActive: boolean,
   bubbleType: 'permission' | 'waiting' | null,
   waitingAwaitingInput: boolean,
+  monitoring: 'watch' | 'scheduled' | null,
 ): string {
   if (bubbleType === 'permission') return 'Needs approval';
   // Only the idle case ("Waiting for input") gets a dedicated label. A finished
@@ -76,6 +85,8 @@ function getActivityText(
     }
   }
 
+  if (monitoring === 'scheduled') return SCHEDULED_ACTIVITY_TEXT;
+  if (monitoring === 'watch') return MONITORING_ACTIVITY_TEXT;
   return 'Idle';
 }
 
@@ -262,6 +273,7 @@ export function ToolOverlay({
             ch.isActive,
             ch.bubbleType,
             ch.waitingAwaitingInput ?? false,
+            ch.monitoring ? (ch.monitoringScheduled ? 'scheduled' : 'watch') : null,
           );
         }
 

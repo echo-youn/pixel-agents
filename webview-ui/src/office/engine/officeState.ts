@@ -1710,10 +1710,15 @@ export class OfficeState {
    * A monitoring agent with a seat goes to it and stays seated between turns;
    * when its last monitor ends between turns it leaves the seat at once, as it
    * does when a turn ends.
+   *
+   * @param scheduled Whether every live monitor is a job that runs on a schedule;
+   *   it only changes the agent's label ("Scheduled" instead of "Monitoring").
    */
-  setAgentMonitoring(id: number, monitoring: boolean): void {
+  setAgentMonitoring(id: number, monitoring: boolean, scheduled = false): void {
     const ch = this.characters.get(id);
-    if (!ch || ch.monitoring === monitoring) return;
+    if (!ch) return;
+    ch.monitoringScheduled = monitoring && scheduled;
+    if (ch.monitoring === monitoring) return;
     ch.monitoring = monitoring;
     if (monitoring) this.returnHome(ch);
     // Sentinel -1, as at a turn's end: no seat rest before it leaves.

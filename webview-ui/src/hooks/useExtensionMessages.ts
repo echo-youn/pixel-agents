@@ -942,7 +942,7 @@ export function useExtensionMessages(
       } else if (msg.type === 'agentTitle') {
         os.setAgentTitle(msg.id as number, typeof msg.title === 'string' ? msg.title : undefined);
       } else if (msg.type === 'agentMonitoring') {
-        os.setAgentMonitoring(msg.id as number, msg.monitoring === true);
+        os.setAgentMonitoring(msg.id as number, msg.monitoring === true, msg.scheduled === true);
       }
     };
     const unsubscribe = transport.onMessage(handler);

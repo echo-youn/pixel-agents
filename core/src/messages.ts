@@ -235,6 +235,7 @@ export interface AgentMonitoring {
   type: 'agentMonitoring';
   id: number;
   monitoring: boolean;
+  scheduled?: boolean;
 }
 
 export interface LayoutLoaded {
