@@ -8,9 +8,10 @@ export const MAX_COLS = 64;
 export const MAX_ROWS = 64;
 
 // ── Character Animation ─────────────────────────────────────
-export const WALK_SPEED_PX_PER_SEC = 48;
+/** The agents' walking speed in sprite pixels per second: 4.5 tiles per second. */
+export const WALK_SPEED_PX_PER_SEC = 72;
 /** The Player's walking speed: 1.5 times the agents', so crossing the office by keys is not a wait. */
-export const PLAYER_WALK_SPEED_PX_PER_SEC = 72;
+export const PLAYER_WALK_SPEED_PX_PER_SEC = 108;
 export const WALK_FRAME_DURATION_SEC = 0.15;
 export const TYPE_FRAME_DURATION_SEC = 0.3;
 export const WANDER_PAUSE_MIN_SEC = 2.0;
