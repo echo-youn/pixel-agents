@@ -97,7 +97,7 @@
     "build:webview": "cd webview-ui && npm run build",
     "compile": "npm run asyncapi:generate && npm run check-types && npm run lint && node esbuild.js && npm run build:webview",
     "build": "npm run compile",
-    "start": "node dist/cli.js --pty-host --background",
+    "start": "node dist/cli.js --pty-host --background --port 8988",
     "dev": "node dist/cli.js --pty-host",
     "stop": "node dist/cli.js --stop",
     "watch": "npm-run-all -p watch:*",
